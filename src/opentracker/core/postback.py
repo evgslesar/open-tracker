@@ -114,7 +114,10 @@ def process_postback(connection: Connection, params: dict[str, str]) -> Postback
 
     clicks = _table(connection, "clicks")
     click_row = connection.execute(
-        select(clicks.c.id, clicks.c.campaign_id, clicks.c.offer_id, clicks.c.source)
+        select(
+            clicks.c.id, clicks.c.campaign_id, clicks.c.offer_id,
+            clicks.c.source, clicks.c.stream_id,
+        )
         .where(clicks.c.id == click_id)
         .limit(1)
     ).first()
@@ -167,6 +170,28 @@ def process_postback(connection: Connection, params: dict[str, str]) -> Postback
         campaign_id=campaign_id,
         status=payload["status"],
         payout_minor=payload["payout_minor"],
+    )
+    from opentracker.core.outgoing_postback import fire_outgoing_postback
+    fire_outgoing_postback(
+        connection,
+        conversion_id=conversion_id,
+        click_id=click_id,
+        campaign_id=campaign_id,
+        status=payload["status"],
+        payout_minor=payload["payout_minor"],
+        currency=payload["currency"],
+        transaction_id=payload["transaction_id"],
+    )
+    from opentracker.core.capi import fire_capi_events
+    fire_capi_events(
+        connection,
+        conversion_id=conversion_id,
+        click_id=click_id,
+        campaign_id=campaign_id,
+        stream_id=cm["stream_id"],
+        status=payload["status"],
+        payout_minor=payload["payout_minor"],
+        currency=payload["currency"],
     )
     return PostbackResult(True, conversion_id, click_id, "ok")
 

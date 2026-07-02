@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -49,9 +50,7 @@ def lp_visit(connection: Connection, *, click_id: str) -> VisitResult:
     """
     clicks = _table(connection, "clicks")
     click_row = connection.execute(
-        select(clicks.c.id, clicks.c.campaign_id, clicks.c.stream_id, clicks.c.offer_id)
-        .where(clicks.c.id == click_id)
-        .limit(1)
+        select(clicks).where(clicks.c.id == click_id).limit(1)
     ).first()
     if click_row is None:
         return VisitResult(None, None, None, "click_not_found")
@@ -69,12 +68,49 @@ def lp_visit(connection: Connection, *, click_id: str) -> VisitResult:
         if stream_row:
             offer_id = stream_row[0]
 
-    offer_url = _offer_url_for(connection, offer_id, click_id, m["campaign_id"])
+    offer_url = _offer_url_for(connection, offer_id, click_id, m)
     return VisitResult(click_id, offer_url, m["campaign_id"], "ok")
 
 
+def _macro_context_from_click(click_m: dict, campaign_id: int) -> dict:
+    """Rebuild placeholder context from a persisted click row."""
+    ctx: dict = {
+        "campaign_id": campaign_id,
+        "stream_id": click_m.get("stream_id"),
+        "offer_id": click_m.get("offer_id"),
+        "landing_id": click_m.get("landing_id"),
+        "source": click_m.get("source"),
+        "keyword": click_m.get("keyword"),
+        "creative": click_m.get("creative"),
+        "sub_id_1": click_m.get("sub_id_1"),
+        "sub_id_2": click_m.get("sub_id_2"),
+        "sub_id_3": click_m.get("sub_id_3"),
+    }
+    raw_subs = click_m.get("sub_ids_json")
+    if raw_subs:
+        try:
+            extra = json.loads(raw_subs) if isinstance(raw_subs, str) else raw_subs
+            if isinstance(extra, dict):
+                ctx.update(extra)
+        except (ValueError, TypeError):
+            pass
+    for blob_key, fields in (("geo_json", ("country", "region", "city")),
+                             ("device_json", ("browser", "os", "device_type"))):
+        raw = click_m.get(blob_key)
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(data, dict):
+                for field in fields:
+                    ctx[field] = data.get(field)
+        except (ValueError, TypeError):
+            pass
+    return ctx
+
+
 def _offer_url_for(
-    connection: Connection, offer_id: int | None, click_id: str, campaign_id: int
+    connection: Connection, offer_id: int | None, click_id: str, click_m: dict,
 ) -> str | None:
     if offer_id is None:
         return None
@@ -84,9 +120,15 @@ def _offer_url_for(
     ).first()
     if row is None:
         return None
-    # Reuse the macro substitution; we only have click_id here, so build a
-    # minimal context.
-    context = {"campaign_id": campaign_id, "source": None, "keyword": None, "creative": None}
+    campaign_id = click_m["campaign_id"]
+    context = _macro_context_from_click(click_m, campaign_id)
+    cmp_row = connection.execute(
+        select(_table(connection, "cmp_campaigns").c.name)
+        .where(_table(connection, "cmp_campaigns").c.id == campaign_id)
+        .limit(1)
+    ).first()
+    if cmp_row:
+        context["campaign_name"] = cmp_row[0]
     return clicks_mod.substitute_macros(row[0], click_id, context)
 
 
@@ -121,7 +163,10 @@ def lp_register_click(
     )
     context["campaign_id"] = cm["id"]
     resolution = streams.resolve_stream(connection, cm["id"], context)
-    click_id = clicks_mod.record_click(
+    from opentracker.core.ingest import _enrich_macro_context
+
+    _enrich_macro_context(context, cm, resolution, resolution.stream_id)
+    click_id, _is_unique = clicks_mod.record_click(
         connection,
         campaign_id=cm["id"],
         stream_id=resolution.stream_id,

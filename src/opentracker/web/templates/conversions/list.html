@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Журнал конверсий') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Журнал конверсий') }}{% endblock %}
+
+{% block content %}
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-sm items-end">
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Кампания') }}</label>
+    <select name="campaign_id" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="">—</option>
+      {% for c in campaigns %}
+      <option value="{{ c.id }}" {{ 'selected' if filters.campaign_id == c.id }}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Поток') }} ID</label>
+    <input type="number" name="stream_id" value="{{ filters.stream_id or '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 num">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">click_id</label>
+    <input type="text" name="click_id" value="{{ filters.click_id or '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Статус') }}</label>
+    <select name="status" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="">—</option>
+      {% for st in ['sale','lead','reject','rebill'] %}
+      <option value="{{ st }}" {{ 'selected' if filters.status == st }}>{{ st }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Дата от') }}</label>
+    <input type="date" name="date_from" value="{{ filters.date_from.isoformat() if filters.date_from else '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Дата до') }}</label>
+    <input type="date" name="date_to" value="{{ filters.date_to.isoformat() if filters.date_to else '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div class="flex flex-wrap gap-2 col-span-2">
+    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
+    <a href="/conversions/export.csv?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5">CSV</a>
+    <a href="/conversions/export.xlsx?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5">XLSX</a>
+  </div>
+</form>
+
+<p class="text-xs text-slate-500 mb-3 num">{{ _('Всего') }}: {{ total }} · {{ _('Страница') }} {{ page }}/{{ total_pages }}</p>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-x-auto">
+  {% if conversions %}
+  <table class="w-full text-sm min-w-[900px]">
+    <thead class="bg-surface"><tr class="text-left text-slate-500">
+      <th class="py-3 px-3 font-medium">#</th>
+      <th class="py-3 px-3 font-medium">{{ _('Время') }}</th>
+      <th class="py-3 px-3 font-medium">click_id</th>
+      <th class="py-3 px-3 font-medium">tid</th>
+      <th class="py-3 px-3 font-medium">{{ _('Кампания') }}</th>
+      <th class="py-3 px-3 font-medium">{{ _('Поток') }}</th>
+      <th class="py-3 px-3 font-medium">{{ _('Статус') }}</th>
+      <th class="py-3 px-3 font-medium text-right">{{ _('Выплата') }}</th>
+      <th class="py-3 px-3 font-medium">sub_id_1</th>
+    </tr></thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for cv in conversions %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-2 px-3 num text-slate-500">{{ cv.id }}</td>
+        <td class="py-2 px-3 num whitespace-nowrap">{{ cv.occurred_at }}</td>
+        <td class="py-2 px-3 font-mono text-xs" title="{{ cv.click_id }}">{{ cv.click_id[:12] }}…</td>
+        <td class="py-2 px-3 font-mono text-xs truncate max-w-[100px]" title="{{ cv.transaction_id }}">{{ cv.transaction_id }}</td>
+        <td class="py-2 px-3 num">#{{ cv.campaign_id }}</td>
+        <td class="py-2 px-3 num">{{ cv.stream_id or '—' }}</td>
+        <td class="py-2 px-3">
+          <span class="text-xs px-2 py-0.5 rounded-full
+            {% if cv.status == 'sale' %}bg-emerald-50 text-emerald-700
+            {% elif cv.status == 'reject' %}bg-red-50 text-red-700
+            {% else %}bg-slate-100 text-slate-600{% endif %}">{{ cv.status }}</span>
+        </td>
+        <td class="py-2 px-3 num text-right">{{ cv.revenue }} {{ cv.currency }}</td>
+        <td class="py-2 px-3 font-mono text-xs">{{ cv.sub_id_1 or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">💵</div><p>{{ _('Пока нет данных') }}</p></div>
+  {% endif %}
+</div>
+
+{% if total_pages > 1 %}
+<div class="flex gap-2 mt-4 text-sm">
+  {% if page > 1 %}
+  <a href="/conversions?{{ filter_qs | replace('page=' ~ page, 'page=' ~ (page - 1)) }}"
+     class="px-3 py-1 rounded border border-surface-border hover:bg-slate-50">←</a>
+  {% endif %}
+  {% if page < total_pages %}
+  <a href="/conversions?{{ filter_qs | replace('page=' ~ page, 'page=' ~ (page + 1)) }}"
+     class="px-3 py-1 rounded border border-surface-border hover:bg-slate-50">→</a>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

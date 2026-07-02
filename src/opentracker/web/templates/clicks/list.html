@@ -3,10 +3,10 @@
 {% block page_title %}{{ _('Журнал кликов') }}{% endblock %}
 
 {% block content %}
-<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 flex flex-wrap items-end gap-3 text-sm">
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-sm items-end">
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Кампания') }}</label>
-    <select name="campaign_id" class="rounded-lg border border-surface-border px-2 py-1.5">
+    <select name="campaign_id" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
       <option value="">—</option>
       {% for c in campaigns %}
       <option value="{{ c.id }}" {{ 'selected' if filters.campaign_id == c.id }}>{{ c.name }}</option>
@@ -14,40 +14,88 @@
     </select>
   </div>
   <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Поток') }} ID</label>
+    <input type="number" name="stream_id" value="{{ filters.stream_id or '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 num">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">click_id</label>
+    <input type="text" name="click_id" value="{{ filters.click_id or '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">sub_id_1</label>
+    <input type="text" name="sub_id" value="{{ filters.sub_id or '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Страна') }}</label>
+    <input type="text" name="country" value="{{ filters.country or '' }}" maxlength="2"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 uppercase font-mono">
+  </div>
+  <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Бот') }}</label>
-    <select name="is_bot" class="rounded-lg border border-surface-border px-2 py-1.5">
-      <option value="" {{ 'selected' if not filters.is_bot }}>{{ _('Все') }}</option>
-      <option value="0" {{ 'selected' if filters.is_bot == '0' }}>{{ _('Люди') }}</option>
-      <option value="1" {{ 'selected' if filters.is_bot == '1' }}>{{ _('Боты') }}</option>
+    <select name="is_bot" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="" {{ 'selected' if filters.is_bot is none }}>{{ _('Все') }}</option>
+      <option value="0" {{ 'selected' if filters.is_bot == false }}>{{ _('Люди') }}</option>
+      <option value="1" {{ 'selected' if filters.is_bot == true }}>{{ _('Боты') }}</option>
     </select>
   </div>
-  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
-  <a href="/clicks/export.csv?campaign_id={{ filters.campaign_id or '' }}&is_bot={{ filters.is_bot }}"
-     class="text-primary hover:underline px-2 py-1.5">CSV</a>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Уникальные') }}</label>
+    <select name="is_unique" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="" {{ 'selected' if filters.is_unique is none }}>{{ _('Все') }}</option>
+      <option value="1" {{ 'selected' if filters.is_unique == true }}>{{ _('Да') }}</option>
+      <option value="0" {{ 'selected' if filters.is_unique == false }}>{{ _('Нет') }}</option>
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Дата от') }}</label>
+    <input type="date" name="date_from" value="{{ filters.date_from.isoformat() if filters.date_from else '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Дата до') }}</label>
+    <input type="date" name="date_to" value="{{ filters.date_to.isoformat() if filters.date_to else '' }}"
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div class="flex flex-wrap gap-2 col-span-2">
+    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
+    <a href="/clicks/export.csv?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5">CSV</a>
+    <a href="/clicks/export.xlsx?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5">XLSX</a>
+  </div>
 </form>
 
-<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+<p class="text-xs text-slate-500 mb-3 num">{{ _('Всего') }}: {{ total }} · {{ _('Страница') }} {{ page }}/{{ total_pages }}</p>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-x-auto">
   {% if clicks %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm min-w-[900px]">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
-      <th class="py-3 px-4 font-medium">ID</th>
-      <th class="py-3 px-4 font-medium">{{ _('Время') }}</th>
-      <th class="py-3 px-4 font-medium">{{ _('Кампания') }}</th>
-      <th class="py-3 px-4 font-medium">{{ _('Источник') }}</th>
-      <th class="py-3 px-4 font-medium">IP</th>
-      <th class="py-3 px-4 font-medium">{{ _('Страна') }}</th>
-      <th class="py-3 px-4 font-medium text-center">{{ _('Бот') }}</th>
+      <th class="py-3 px-3 font-medium">ID</th>
+      <th class="py-3 px-3 font-medium">{{ _('Время') }}</th>
+      <th class="py-3 px-3 font-medium">{{ _('Кампания') }}</th>
+      <th class="py-3 px-3 font-medium">{{ _('Поток') }}</th>
+      <th class="py-3 px-3 font-medium">{{ _('Источник') }}</th>
+      <th class="py-3 px-3 font-medium">sub_id_1</th>
+      <th class="py-3 px-3 font-medium">IP</th>
+      <th class="py-3 px-3 font-medium">{{ _('Страна') }}</th>
+      <th class="py-3 px-3 font-medium text-center">U</th>
+      <th class="py-3 px-3 font-medium text-center">{{ _('Бот') }}</th>
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for c in clicks %}
       <tr class="hover:bg-slate-50">
-        <td class="py-3 px-4 num text-slate-600">{{ c.id[:12] }}…</td>
-        <td class="py-3 px-4 num text-slate-500">{{ c.occurred_at }}</td>
-        <td class="py-3 px-4 num">#{{ c.campaign_id }}</td>
-        <td class="py-3 px-4">{{ c.source or '—' }}</td>
-        <td class="py-3 px-4 num">{{ c.ip or '—' }}</td>
-        <td class="py-3 px-4">{{ c.country or '—' }}</td>
-        <td class="py-3 px-4 text-center">{{ '✓' if c.is_bot else '' }}</td>
+        <td class="py-2 px-3 font-mono text-xs text-slate-600" title="{{ c.id }}">{{ c.id[:14] }}…</td>
+        <td class="py-2 px-3 num text-slate-500 whitespace-nowrap">{{ c.occurred_at }}</td>
+        <td class="py-2 px-3 num">#{{ c.campaign_id }}</td>
+        <td class="py-2 px-3 num">{{ c.stream_id or '—' }}</td>
+        <td class="py-2 px-3">{{ c.source or '—' }}</td>
+        <td class="py-2 px-3 font-mono text-xs truncate max-w-[120px]" title="{{ c.sub_id_1 }}">{{ c.sub_id_1 or '—' }}</td>
+        <td class="py-2 px-3 num">{{ c.ip or '—' }}</td>
+        <td class="py-2 px-3">{{ c.country or '—' }}</td>
+        <td class="py-2 px-3 text-center">{{ '✓' if c.is_unique else '' }}</td>
+        <td class="py-2 px-3 text-center">{{ '✓' if c.is_bot else '' }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -56,4 +104,17 @@
   <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">📋</div><p>{{ _('Пока нет данных') }}</p></div>
   {% endif %}
 </div>
+
+{% if total_pages > 1 %}
+<div class="flex gap-2 mt-4 text-sm">
+  {% if page > 1 %}
+  <a href="/clicks?{{ filter_qs | replace('page=' ~ page, 'page=' ~ (page - 1)) }}"
+     class="px-3 py-1 rounded border border-surface-border hover:bg-slate-50">←</a>
+  {% endif %}
+  {% if page < total_pages %}
+  <a href="/clicks?{{ filter_qs | replace('page=' ~ page, 'page=' ~ (page + 1)) }}"
+     class="px-3 py-1 rounded border border-surface-border hover:bg-slate-50">→</a>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

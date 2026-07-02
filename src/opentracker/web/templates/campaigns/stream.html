@@ -8,26 +8,120 @@
 </div>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5 mb-6">
-  <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
-    <div><span class="text-slate-400">{{ _('Позиция') }}</span><div class="font-medium num">{{ stream.position }}</div></div>
-    <div><span class="text-slate-400">{{ _('Тип вывода') }}</span><div class="font-medium">{{ stream.output_type }}</div></div>
-    <div><span class="text-slate-400">Mode</span><div class="font-medium">{{ stream.mode }}</div></div>
-    <div>
-      <span class="text-slate-400">{{ _('Статус') }}</span>
+  <form method="post" action="/streams/{{ stream.id }}" class="space-y-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div>
-        {% if stream.is_active %}
-        <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">● {{ _('Активна') }}</span>
-        {% else %}
-        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">● {{ _('Пауза') }}</span>
-        {% endif %}
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Название') }}</label>
+        <input type="text" name="name" value="{{ stream.name }}" required
+               class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Тип потока') }}</label>
+        <select name="stream_type" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          {% for value, label in stream_type_options %}
+          <option value="{{ value }}" {{ 'selected' if (stream.stream_type or 'regular') == value }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">Mode</label>
+        <select name="mode" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          {% for m in ['without_rotation','weight','ab'] %}
+          <option value="{{ m }}" {{ 'selected' if stream.mode == m }}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Тип вывода') }}</label>
+        <select name="output_type" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          {% for t in ['offer','landing','action'] %}
+          <option value="{{ t }}" {{ 'selected' if stream.output_type == t }}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Логика фильтров') }}</label>
+        <select name="filter_logic" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          <option value="and" {{ 'selected' if (stream.filter_logic or 'and') == 'and' }}>AND — {{ _('все условия') }}</option>
+          <option value="or" {{ 'selected' if stream.filter_logic == 'or' }}>OR — {{ _('любое условие') }}</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Позиция') }}</label>
+        <div class="text-sm font-medium num py-2">{{ stream.position }}</div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Оффер') }}</label>
+        <select name="offer_id" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          <option value="">—</option>
+          {% for o in offers %}
+          <option value="{{ o.id }}" {{ 'selected' if stream.offer_id == o.id }}>{{ o.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">{{ _('Лендинг') }}</label>
+        <select name="landing_id" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          <option value="">—</option>
+          {% for l in landings %}
+          <option value="{{ l.id }}" {{ 'selected' if stream.landing_id == l.id }}>{{ l.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">Redirect</label>
+        <select name="redirect_type" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          {% for r in ['http302','http301','meta_refresh','js_redirect'] %}
+          <option value="{{ r }}" {{ 'selected' if stream.redirect_type == r }}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-500 mb-1">Health action</label>
+        <select name="health_action" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+          {% for a in ['none','disable','webhook'] %}
+          <option value="{{ a }}" {{ 'selected' if (stream.health_action or 'none') == a }}>{{ a }}</option>
+          {% endfor %}
+        </select>
       </div>
     </div>
-  </div>
+    <div class="flex items-center gap-4 text-sm text-slate-600 mb-3">
+      <span>Health:
+        {% if stream.health_ok is none %}—
+        {% elif stream.health_ok %}<span class="text-emerald-600">OK</span>
+        {% else %}<span class="text-red-500">FAIL</span>{% endif %}
+      </span>
+      <form method="post" action="/streams/{{ stream.id }}/health-check" class="inline">
+        <button class="text-primary text-xs">Ping</button>
+      </form>
+    </div>
+    <label class="flex items-center gap-2 text-sm text-slate-600">
+      <input type="checkbox" name="is_active" value="true"
+             {{ 'checked' if stream.is_active else '' }}
+             class="rounded border-surface-border text-primary"> {{ _('Активна') }}
+    </label>
+    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">
+      {{ _('Сохранить') }}
+    </button>
+  </form>
 </div>
 
-{# Filter conditions — AND-ed by the engine #}
+<div class="bg-white rounded-xl shadow-sm border border-surface-border p-5 mb-6 text-sm text-slate-500">
+  <p><strong class="text-slate-700">forced</strong> — {{ _('проверяется первым, перехватывает трафик до regular') }}</p>
+  <p class="mt-1"><strong class="text-slate-700">regular</strong> — {{ _('обычная ротация с фильтрами') }}</p>
+  <p class="mt-1"><strong class="text-slate-700">default</strong> — {{ _('catch-all без фильтров, когда regular не подошёл') }}</p>
+</div>
+
+{# Filter conditions — AND or OR per stream.filter_logic #}
 <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5 mb-6">
-  <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Условия фильтрации') }}</h2>
+  <h2 class="text-sm font-semibold text-slate-700 mb-1">{{ _('Условия фильтрации') }}</h2>
+  <p class="text-xs text-slate-400 mb-4">
+    {% if (stream.filter_logic or 'and') == 'or' %}
+    {{ _('Логика OR: достаточно одного совпадения.') }}
+    {% else %}
+    {{ _('Логика AND: должны совпасть все условия.') }}
+    {% endif %}
+  </p>
   {% if filters %}
   <div class="space-y-2 mb-4">
     {% for f in filters %}

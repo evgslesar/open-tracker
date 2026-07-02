@@ -24,16 +24,31 @@
       <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
       <th class="py-3 px-4 font-medium">{{ _('URL оффера') }}</th>
       <th class="py-3 px-4 font-medium text-right">{{ _('Выплата') }}</th>
+      <th class="py-3 px-4 font-medium text-center">Cap</th>
       <th class="py-3 px-4 font-medium text-center">{{ _('Статус') }}</th>
       <th class="py-3 px-4 font-medium text-center">Health</th>
       <th class="py-3 px-4"></th>
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for o in offers %}
+      {% set cap = cap_by_id.get(o.id) %}
       <tr class="hover:bg-slate-50">
-        <td class="py-3 px-4 font-medium text-slate-800">{{ o.name }}</td>
+        <td class="py-3 px-4 font-medium text-slate-800">
+          <a href="/offers/{{ o.id }}" class="text-primary hover:underline">{{ o.name }}</a>
+        </td>
         <td class="py-3 px-4 num text-slate-500 truncate max-w-xs">{{ o.url }}</td>
         <td class="py-3 px-4 text-right num">{{ o.payout_minor / 100 }} {{ o.currency }}</td>
+        <td class="py-3 px-4 text-center text-xs">
+          {% if cap and cap.state == 'none' %}—
+          {% elif cap.state == 'ok' %}
+          <span class="text-emerald-600" title="{{ cap.count }}/{{ cap.cap_daily }}">● {{ cap.count }}/{{ cap.cap_daily }}</span>
+          {% elif cap.state == 'warning' %}
+          <span class="text-amber-600" title="{{ cap.count }}/{{ cap.cap_daily }}">● {{ cap.count }}/{{ cap.cap_daily }}</span>
+          {% elif cap.state == 'full' %}
+          <span class="text-red-600" title="{{ _('cap достигнут') }}">● {{ cap.count }}/{{ cap.cap_daily }}</span>
+          {% if cap.alternative_offer_id %}<span class="text-sky-600 ml-1" title="{{ _('Alternative offer') }}">↪</span>{% endif %}
+          {% endif %}
+        </td>
         <td class="py-3 px-4 text-center">
           {% if o.is_active %}<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">{{ _('Активна') }}</span>
           {% else %}<span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{{ _('Пауза') }}</span>{% endif %}
@@ -44,6 +59,7 @@
           {% else %}<span class="text-red-500">FAIL</span>{% endif %}
         </td>
         <td class="py-3 px-4 text-right space-x-2">
+          <a href="/offers/{{ o.id }}" class="text-primary hover:text-primary-dark text-xs">{{ _('Редактировать') }}</a>
           <form method="post" action="/offers/{{ o.id }}/health-check" class="inline">
             <button class="text-primary hover:text-primary-dark text-xs">Ping</button>
           </form>

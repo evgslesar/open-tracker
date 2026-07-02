@@ -76,6 +76,14 @@
     <textarea name="notes" rows="2" class="w-full rounded-lg border border-surface-border px-3 py-2">{{ campaign.notes if campaign else '' }}</textarea>
   </div>
   {{ field_checkbox('is_active', _('Активна ли кампания'), campaign.is_active if campaign else True) }}
+  {{ field_checkbox('binding_enabled', _('User binding (стабильный A/B для returning visitor)'), campaign.binding_enabled if campaign else False) }}
+  <div>
+    <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Cookie TTL (часы)') }}</label>
+    <input type="number" name="cookie_ttl_hours" min="1" max="8760"
+           value="{{ campaign.cookie_ttl_hours if campaign else 24 }}"
+           class="w-full rounded-lg border border-surface-border px-3 py-2">
+    <p class="text-xs text-slate-400 mt-1">{{ _('Срок жизни привязки visitor → stream/offer') }}</p>
+  </div>
 
   <div class="flex gap-3 pt-2">
     <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium">{{ _('Сохранить') }}</button>
@@ -85,6 +93,22 @@
     {% endif %}
   </div>
 </form>
+
+{% if campaign and click_api_token %}
+<div class="mt-6 bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-3xl">
+  <h2 class="text-sm font-semibold text-slate-700 mb-3">{{ _('Click API v3') }}</h2>
+  <p class="text-xs text-slate-500 mb-2">{{ _('Server-side ingest без 302 через трекер (KClient-аналог)') }}</p>
+  <div class="rounded-lg bg-slate-50 border border-surface-border p-3 text-xs font-mono break-all mb-3">
+    /click_api/v3?token={{ click_api_token }}&amp;info=1
+  </div>
+  <form method="post" action="/campaigns/{{ campaign.id }}/regenerate-click-token" class="inline"
+        onsubmit="return confirm('{{ _('Сгенерировать новый token?') }}')">
+    <button type="submit" class="text-sm text-amber-700 hover:text-amber-900 border border-amber-200 rounded-lg px-3 py-1.5">
+      {{ _('Перегенерировать token') }}
+    </button>
+  </form>
+</div>
+{% endif %}
 
 {% if campaign %}
 {# Streams of this campaign #}
@@ -101,6 +125,7 @@
           <span class="font-medium text-slate-800">{{ s.name }}</span>
           <span class="ml-2 text-xs text-slate-400 num">#{{ s.position }}</span>
           <span class="ml-2 text-xs px-2 py-0.5 rounded-full {{ 'bg-emerald-50 text-emerald-600' if s.is_active else 'bg-slate-100 text-slate-500' }}">{{ s.mode }}</span>
+          <span class="ml-1 text-xs px-2 py-0.5 rounded-full bg-violet-50 text-violet-600">{{ s.stream_type or 'regular' }}</span>
         </div>
         <div class="flex gap-2 text-sm">
           <a href="/streams/{{ s.id }}" class="text-primary hover:underline">{{ _('Редактировать') }}</a>
@@ -129,6 +154,11 @@
         <option value="weight">weight</option>
         <option value="ab">ab</option>
       </select>
+      <select name="stream_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <option value="regular">regular</option>
+        <option value="forced">forced</option>
+        <option value="default">default</option>
+      </select>
       <select name="output_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
         <option value="offer">{{ _('Оффер') }}</option>
         <option value="landing">{{ _('Лендинг') }}</option>
@@ -154,6 +184,72 @@
       <button class="sm:col-span-3 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">+ {{ _('Поток') }}</button>
     </form>
   </details>
+</div>
+
+{# Traffic log — simulation + recent entries #}
+<div class="mt-8" id="traffic-log">
+  <h2 class="text-sm font-semibold text-slate-700 mb-3">{{ _('Traffic log') }}</h2>
+  <p class="text-xs text-slate-500 mb-4">{{ _('Симуляция прохождения потоков без записи клика. Публичный URL:') }}
+    <code class="bg-slate-100 px-1 rounded">/click/{{ campaign.slug }}?dry_run=1&amp;log=1</code>
+  </p>
+
+  <form method="post" action="/campaigns/{{ campaign.id }}/simulate"
+        class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-3xl">
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Страна') }} (ISO)</label>
+      <input type="text" name="country" placeholder="RU" maxlength="2"
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono uppercase">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">IP</label>
+      <input type="text" name="ip" placeholder="1.2.3.4"
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Источник') }}</label>
+      <input type="text" name="source" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Ключевик') }}</label>
+      <input type="text" name="keyword" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-xs font-medium text-slate-600 mb-1">User-Agent</label>
+      <input type="text" name="user_agent" value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120"
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+    </div>
+    <div class="sm:col-span-2">
+      <button type="submit" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-sm">
+        {{ _('Симулировать') }}
+      </button>
+    </div>
+  </form>
+
+  {% if traffic_logs %}
+  <div class="space-y-3 max-w-4xl">
+    {% for entry in traffic_logs %}
+    <details class="bg-white rounded-xl shadow-sm border border-surface-border p-4" {{ 'open' if loop.first }}>
+      <summary class="cursor-pointer text-sm flex flex-wrap items-center gap-2">
+        <span class="text-slate-400 num">#{{ entry.id }}</span>
+        <span class="text-slate-600">{{ entry.created_at }}</span>
+        {% if entry.is_dry_run %}
+        <span class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">dry-run</span>
+        {% endif %}
+        {% if entry.stream_id %}
+        <span class="text-xs text-slate-500">→ stream #{{ entry.stream_id }}</span>
+        {% endif %}
+        {% if entry.ip %}
+        <span class="text-xs text-slate-400 font-mono">{{ entry.ip }}</span>
+        {% endif %}
+      </summary>
+      <pre class="mt-3 text-xs font-mono text-slate-700 bg-slate-50 rounded-lg p-3 overflow-x-auto whitespace-pre-wrap">{% for line in entry.steps_json %}{{ line }}
+{% endfor %}</pre>
+    </details>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-sm text-slate-400">{{ _('Записей пока нет — запустите симуляцию.') }}</p>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

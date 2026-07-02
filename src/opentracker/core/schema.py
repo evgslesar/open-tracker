@@ -88,6 +88,31 @@ def system_tables(metadata: MetaData) -> None:
         Column("updated_at", DateTime, default=utcnow, onupdate=utcnow, nullable=False),
     )
 
+    # User-defined report metrics (formula over #clicks, #conversions, …).
+    Table(
+        "sys_custom_metrics",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("slug", String(80), nullable=False, unique=True),
+        Column("label", String(255), nullable=False),
+        Column("formula", Text, nullable=False),
+        # percent / number / currency
+        Column("format", String(20), nullable=False, default="number"),
+        Column("is_builtin", Boolean, default=False, nullable=False),
+        Column("created_at", DateTime, default=utcnow, nullable=False),
+    )
+
+    # Named conversion types (sale/lead/reject/rebill + custom).
+    Table(
+        "sys_conversion_types",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("slug", String(40), nullable=False, unique=True),
+        Column("label", String(255), nullable=False),
+        Column("is_builtin", Boolean, default=False, nullable=False),
+        Column("created_at", DateTime, default=utcnow, nullable=False),
+    )
+
 
 # ---------------------------------------------------------------------------
 # Catalog tables (cat_*)
@@ -111,6 +136,10 @@ def catalog_tables(metadata: MetaData) -> None:
         # API token used by cost auto-import (kept separate from cost_sync_json
         # so the token never ends up echoed in templates/logs).
         Column("api_key", String(255), nullable=True),
+        # Outgoing S2S postback to the traffic source on conversion.
+        Column("outgoing_postback_url", Text, nullable=True),
+        Column("outgoing_status_filter", Text, nullable=True),  # JSON ["sale","lead"]
+        Column("external_id_param", String(50), nullable=False, default="external_id"),
         Column("notes", Text, nullable=True),
         Column("created_at", DateTime, default=utcnow, nullable=False),
         Column("updated_at", DateTime, default=utcnow, onupdate=utcnow, nullable=False),
@@ -164,6 +193,11 @@ def catalog_tables(metadata: MetaData) -> None:
         Column("is_active", Boolean, default=True, nullable=False),
         Column("health_ok", Boolean, nullable=True),
         Column("health_checked_at", DateTime, nullable=True),
+        # Conversion cap (daily limit with optional fallback offer).
+        Column("cap_daily", Integer, nullable=True),
+        Column("cap_timezone", String(64), nullable=True, default="UTC"),
+        Column("alternative_offer_id", ForeignKey("cat_offers.id"), nullable=True),
+        Column("allow_upsells", Boolean, default=False, nullable=False),
         Column("notes", Text, nullable=True),
         Column("created_at", DateTime, default=utcnow, nullable=False),
         Column("updated_at", DateTime, default=utcnow, onupdate=utcnow, nullable=False),
@@ -178,7 +212,11 @@ def catalog_tables(metadata: MetaData) -> None:
         Column("url", Text, nullable=False),
         # Optional offer that the landing ultimately forwards to.
         Column("offer_id", ForeignKey("cat_offers.id"), nullable=True, index=True),
+        # redirect = 302 to url; preload = proxy remote HTML; local = hosted ZIP.
+        Column("landing_type", String(20), nullable=False, default="redirect"),
         Column("is_local", Boolean, default=False, nullable=False),
+        Column("health_ok", Boolean, nullable=True),
+        Column("health_checked_at", DateTime, nullable=True),
         Column("is_active", Boolean, default=True, nullable=False),
         Column("notes", Text, nullable=True),
         Column("created_at", DateTime, default=utcnow, nullable=False),
@@ -236,6 +274,10 @@ def campaign_tables(metadata: MetaData) -> None:
         Column("cookie_ttl_hours", Integer, nullable=False, default=24),
         # uniqueness mode: "cookie" / "ip" / "ip_ua" / "fingerprint"
         Column("uniqueness_mode", String(20), nullable=False, default="cookie"),
+        # User binding: returning visitors keep the same stream/LP/offer in A/B splits.
+        Column("binding_enabled", Boolean, default=False, nullable=False),
+        # Click API v3 token (KClient / server-side ingest).
+        Column("click_api_token", String(64), nullable=True, unique=True, index=True),
         Column("is_active", Boolean, default=True, nullable=False),
         Column("notes", Text, nullable=True),
         Column("tags", JSON, nullable=True),
@@ -251,8 +293,12 @@ def campaign_tables(metadata: MetaData) -> None:
         Column("campaign_id", ForeignKey("cmp_campaigns.id"), nullable=False, index=True),
         Column("name", String(255), nullable=False),
         Column("position", Integer, nullable=False, default=0),
+        # Stream type: forced (priority intercept) / regular / default (catch-all)
+        Column("stream_type", String(20), nullable=False, default="regular"),
         # Stream mode: "without_rotation" (first match wins) / "weight" / "ab"
         Column("mode", String(20), nullable=False, default="without_rotation"),
+        # Filter combination: and (all match) / or (any match).
+        Column("filter_logic", String(10), nullable=False, default="and"),
         # Stream output: "redirect" / "landing" / "offer" / "group" / "action" / "integration"
         Column("output_type", String(20), nullable=False, default="offer"),
         # Optional single target depending on output_type:
@@ -272,6 +318,10 @@ def campaign_tables(metadata: MetaData) -> None:
         Column("cap_period", String(10), nullable=False, default="total"),  # total/hour/day
         # Schedule window (JSON: {"dow": [0..6], "hours": [0..23]}); empty = always.
         Column("schedule_json", Text, nullable=True),
+        Column("health_ok", Boolean, nullable=True),
+        Column("health_checked_at", DateTime, nullable=True),
+        # Action when health check fails: none / disable / webhook
+        Column("health_action", String(20), nullable=False, default="none"),
         Column("is_active", Boolean, default=True, nullable=False),
         Column("created_at", DateTime, default=utcnow, nullable=False),
         Column("updated_at", DateTime, default=utcnow, onupdate=utcnow, nullable=False),
@@ -315,6 +365,9 @@ def campaign_tables(metadata: MetaData) -> None:
         Column("name", String(255), nullable=False),
         Column("kind", String(40), nullable=False),  # webhook / facebook_capi / gtm
         Column("config_json", Text, nullable=False),
+        # NULL = fires for every campaign's conversions; set = scoped to one
+        # campaign, so separate ad accounts don't receive each other's events.
+        Column("campaign_id", ForeignKey("cmp_campaigns.id"), nullable=True, index=True),
         Column("is_active", Boolean, default=True, nullable=False),
         Column("created_at", DateTime, default=utcnow, nullable=False),
         Column("updated_at", DateTime, default=utcnow, onupdate=utcnow, nullable=False),
@@ -346,6 +399,7 @@ def event_tables(metadata: MetaData) -> None:
         Column("sub_id_2", String(255), nullable=True, index=True),
         Column("sub_id_3", String(255), nullable=True, index=True),
         Column("sub_ids_json", Text, nullable=True),  # sub_id_4..30 as JSON
+        Column("external_id", String(255), nullable=True, index=True),
         # Detection results
         Column("ip", String(45), nullable=True, index=True),
         Column("geo_json", Text, nullable=True),  # {country,region,city,isp,asn,...}
@@ -377,6 +431,20 @@ def event_tables(metadata: MetaData) -> None:
         UniqueConstraint("ip", "ua_hash", name="uq_visitors_ip_ua"),
     )
 
+    # Per-campaign visitor binding for stable A/B splits (stream / offer / landing).
+    Table(
+        "cmp_visitor_bindings",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("visitor_id", ForeignKey("visitors.id"), nullable=False, index=True),
+        Column("campaign_id", ForeignKey("cmp_campaigns.id"), nullable=False, index=True),
+        Column("bound_stream_id", ForeignKey("cmp_streams.id"), nullable=False),
+        Column("bound_offer_id", ForeignKey("cat_offers.id"), nullable=True),
+        Column("bound_landing_id", ForeignKey("cat_landings.id"), nullable=True),
+        Column("bound_at", DateTime, default=utcnow, nullable=False),
+        UniqueConstraint("visitor_id", "campaign_id", name="uq_visitor_campaign_binding"),
+    )
+
     # --- Conversions (S2S postback). transaction_id dedups. ---
     Table(
         "conversions",
@@ -400,6 +468,60 @@ def event_tables(metadata: MetaData) -> None:
         # Idempotency: one conversion per (click_id, transaction_id).
         UniqueConstraint("click_id", "transaction_id", name="uq_conv_click_tid"),
         Index("ix_conv_campaign_date", "campaign_id", "date"),
+    )
+
+    # --- Traffic log — step-by-step stream resolution for debugging. ---
+    Table(
+        "traffic_logs",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("campaign_id", ForeignKey("cmp_campaigns.id"), nullable=False, index=True),
+        Column("stream_id", ForeignKey("cmp_streams.id"), nullable=True),
+        Column("click_id", String(32), nullable=True),
+        Column("is_dry_run", Boolean, default=False, nullable=False),
+        Column("params_json", Text, nullable=True),
+        Column("steps_json", Text, nullable=False),
+        Column("ip", String(45), nullable=True),
+        Column("user_agent", Text, nullable=True),
+        Column("created_at", DateTime, default=utcnow, nullable=False),
+        Index("ix_traffic_logs_campaign", "campaign_id", "created_at"),
+    )
+
+    # --- Outgoing postback log (S2S back to traffic source). ---
+    Table(
+        "outgoing_postbacks",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column(
+            "traffic_source_id", ForeignKey("cat_traffic_sources.id"),
+            nullable=True, index=True,
+        ),
+        Column("conversion_id", ForeignKey("conversions.id"), nullable=True, index=True),
+        Column("click_id", String(32), nullable=True),
+        Column("campaign_id", ForeignKey("cmp_campaigns.id"), nullable=True),
+        Column("status", String(20), nullable=True),
+        Column("request_url", Text, nullable=False),
+        Column("response_code", Integer, nullable=True),
+        Column("error", Text, nullable=True),
+        Column("created_at", DateTime, default=utcnow, nullable=False),
+        Index("ix_outgoing_postbacks_source", "traffic_source_id", "created_at"),
+    )
+
+    # --- CAPI / server-side ad network event log ---
+    Table(
+        "capi_events",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("integration_id", ForeignKey("cmp_integrations.id"), nullable=True, index=True),
+        Column("conversion_id", ForeignKey("conversions.id"), nullable=True, index=True),
+        Column("click_id", String(32), nullable=True),
+        Column("kind", String(40), nullable=False),
+        Column("request_url", Text, nullable=True),
+        Column("request_body", Text, nullable=True),
+        Column("response_code", Integer, nullable=True),
+        Column("error", Text, nullable=True),
+        Column("created_at", DateTime, default=utcnow, nullable=False),
+        Index("ix_capi_events_integration", "integration_id", "created_at"),
     )
 
 
@@ -464,8 +586,126 @@ def create_all(engine: Engine) -> MetaData:
     metadata = build_metadata()
     metadata.create_all(engine)
     sync_schema_columns(engine, metadata)
+    migrate_stream_types(engine)
+    migrate_click_api_tokens(engine)
+    migrate_landing_types(engine)
+    seed_builtin_metrics(engine)
     engine._opentracker_metadata = metadata
     return metadata
+
+
+def migrate_stream_types(engine: Engine) -> None:
+    """Backfill stream_type for existing databases (last stream → default)."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if not inspector.has_table("cmp_streams"):
+        return
+    existing = {col["name"] for col in inspector.get_columns("cmp_streams")}
+    with engine.begin() as conn:
+        if "stream_type" not in existing:
+            conn.execute(text(
+                "ALTER TABLE cmp_streams ADD COLUMN stream_type VARCHAR(20) "
+                "NOT NULL DEFAULT 'regular'"
+            ))
+        campaigns_with_default = {
+            row[0]
+            for row in conn.execute(text(
+                "SELECT DISTINCT campaign_id FROM cmp_streams WHERE stream_type = 'default'"
+            )).fetchall()
+        }
+        for (campaign_id,) in conn.execute(text(
+            "SELECT DISTINCT campaign_id FROM cmp_streams"
+        )).fetchall():
+            if campaign_id in campaigns_with_default:
+                continue
+            last = conn.execute(text(
+                "SELECT id FROM cmp_streams WHERE campaign_id = :cid "
+                "ORDER BY position DESC LIMIT 1"
+            ), {"cid": campaign_id}).fetchone()
+            if last:
+                conn.execute(text(
+                    "UPDATE cmp_streams SET stream_type = 'default' WHERE id = :id"
+                ), {"id": last[0]})
+
+
+def migrate_click_api_tokens(engine: Engine) -> None:
+    """Backfill click_api_token for campaigns that do not have one yet."""
+    import secrets
+
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if not inspector.has_table("cmp_campaigns"):
+        return
+    existing = {col["name"] for col in inspector.get_columns("cmp_campaigns")}
+    if "click_api_token" not in existing:
+        return
+    with engine.begin() as conn:
+        rows = conn.execute(text(
+            "SELECT id FROM cmp_campaigns WHERE click_api_token IS NULL OR click_api_token = ''"
+        )).fetchall()
+        for (campaign_id,) in rows:
+            token = secrets.token_urlsafe(32)
+            conn.execute(text(
+                "UPDATE cmp_campaigns SET click_api_token = :token WHERE id = :id"
+            ), {"token": token, "id": campaign_id})
+
+
+def migrate_landing_types(engine: Engine) -> None:
+    """Backfill landing_type from legacy is_local flag."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if not inspector.has_table("cat_landings"):
+        return
+    existing = {col["name"] for col in inspector.get_columns("cat_landings")}
+    if "landing_type" not in existing:
+        return
+    with engine.begin() as conn:
+        conn.execute(text(
+            "UPDATE cat_landings SET landing_type = 'local' "
+            "WHERE is_local = 1 AND (landing_type IS NULL OR landing_type = 'redirect')"
+        ))
+
+
+def seed_builtin_metrics(engine: Engine) -> None:
+    """Insert default conversion types and uCR metric if missing."""
+    from sqlalchemy import inspect, select
+
+    inspector = inspect(engine)
+    if not inspector.has_table("sys_conversion_types"):
+        return
+    metadata = build_metadata()
+    conv_types = metadata.tables["sys_conversion_types"]
+    metrics = metadata.tables.get("sys_custom_metrics")
+    builtins_types = [
+        ("sale", "Sale"),
+        ("lead", "Lead"),
+        ("reject", "Reject"),
+        ("rebill", "Rebill"),
+    ]
+    with engine.begin() as conn:
+        for slug, label in builtins_types:
+            exists = conn.execute(
+                select(conv_types.c.slug).where(conv_types.c.slug == slug).limit(1)
+            ).first()
+            if not exists:
+                conn.execute(conv_types.insert().values(
+                    slug=slug, label=label, is_builtin=True,
+                ))
+        if metrics is not None:
+            ucr = conn.execute(
+                select(metrics.c.slug).where(metrics.c.slug == "ucr").limit(1)
+            ).first()
+            if not ucr:
+                conn.execute(metrics.insert().values(
+                    slug="ucr",
+                    label="uCR",
+                    formula="#conversions / #unique_clicks * 100",
+                    format="percent",
+                    is_builtin=True,
+                ))
 
 
 def sync_schema_columns(engine: Engine, metadata: MetaData) -> None:
@@ -488,5 +728,17 @@ def sync_schema_columns(engine: Engine, metadata: MetaData) -> None:
                     continue
                 type_sql = col.type.compile(dialect=engine.dialect)
                 nullable = " NULL" if col.nullable else " NOT NULL"
-                ddl = f"ALTER TABLE {table_name} ADD COLUMN {col.name} {type_sql}{nullable}"
+                default_sql = ""
+                if col.default is not None:
+                    arg = getattr(col.default, "arg", None)
+                    if isinstance(arg, str):
+                        default_sql = f" DEFAULT '{arg}'"
+                    elif isinstance(arg, (int, float)):
+                        default_sql = f" DEFAULT {arg}"
+                    elif isinstance(arg, bool):
+                        default_sql = f" DEFAULT {1 if arg else 0}"
+                ddl = (
+                    f"ALTER TABLE {table_name} ADD COLUMN {col.name} "
+                    f"{type_sql}{nullable}{default_sql}"
+                )
                 conn.execute(text(ddl))

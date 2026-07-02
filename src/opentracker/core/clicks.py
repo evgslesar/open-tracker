@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import secrets
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 
 from opentracker.core.detection import bot, device, geoip
@@ -28,13 +27,27 @@ from opentracker.core.schema import utcnow
 
 _CLICK_ID_LEN = 20
 
-# URL macros substituted at redirect time.
-_MACRO_PATTERN = re.compile(r"\{(subid|click_id|campaign_id|source|keyword|creative)\}")
-
 
 def generate_click_id() -> str:
     """URL-safe click id / subid, stored as clicks.id (primary key)."""
     return secrets.token_urlsafe(16)[:_CLICK_ID_LEN]
+
+
+def _extra_sub_ids_json(context: dict) -> str | None:
+    extra = {
+        f"sub_id_{i}": context[f"sub_id_{i}"]
+        for i in range(4, 31)
+        if context.get(f"sub_id_{i}")
+    }
+    if not extra:
+        return None
+    return json.dumps(extra, ensure_ascii=False)
+
+
+def substitute_macros(url: str, click_id: str, context: dict) -> str:
+    """Replace placeholders in an offer/landing/postback URL."""
+    from opentracker.core.placeholders import substitute
+    return substitute(url, click_id, context)
 
 
 def build_click_context(
@@ -65,9 +78,7 @@ def build_click_context(
         "source": params.get("source"),
         "keyword": params.get("keyword"),
         "creative": params.get("creative"),
-        "sub_id_1": params.get("sub_id_1"),
-        "sub_id_2": params.get("sub_id_2"),
-        "sub_id_3": params.get("sub_id_3"),
+        "external_id": params.get("external_id"),
         # Geo.
         "country": geo.get("country"),
         "region": geo.get("region"),
@@ -98,6 +109,10 @@ def build_click_context(
         "bot_reason": bot_result["bot_reason"],
         "cookie_hash": cookie_hash,
     }
+    for i in range(1, 31):
+        key = f"sub_id_{i}"
+        if key in params:
+            ctx[key] = params[key]
     return ctx
 
 
@@ -110,6 +125,98 @@ def _ua_hash(user_agent: str | None, ip: str | None) -> str | None:
         return None
     raw = f"{ip or ''}|{user_agent or ''}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def find_visitor_id(
+    connection: Connection,
+    *,
+    ip: str | None,
+    user_agent: str | None,
+    cookie_hash: str | None,
+) -> str | None:
+    """Read-only visitor lookup by cookie or ip+ua (no row creation)."""
+    visitors = _table(connection, "visitors")
+    if cookie_hash:
+        row = connection.execute(
+            select(visitors.c.id).where(visitors.c.cookie_hash == cookie_hash).limit(1)
+        ).first()
+        if row:
+            return row[0]
+    ua_hash = _ua_hash(user_agent, ip)
+    if ip:
+        row = connection.execute(
+            select(visitors.c.id).where(
+                (visitors.c.ip == ip) & (visitors.c.ua_hash == ua_hash)
+            ).limit(1)
+        ).first()
+        if row:
+            return row[0]
+    return None
+
+
+def peek_uniqueness_flags(
+    connection: Connection,
+    *,
+    ip: str | None,
+    user_agent: str | None,
+    cookie_hash: str | None,
+    campaign_id: int,
+    stream_id: int | None = None,
+) -> dict[str, bool]:
+    """Return uniqueness flags for stream filters (before the click is recorded)."""
+    visitor_id = find_visitor_id(
+        connection, ip=ip, user_agent=user_agent, cookie_hash=cookie_hash
+    )
+    if visitor_id is None:
+        return {
+            "uniqueness_campaign": True,
+            "uniqueness_stream": True,
+            "uniqueness_global": True,
+        }
+
+    clicks = _table(connection, "clicks")
+    global_count = connection.execute(
+        select(func.count()).select_from(clicks).where(clicks.c.visitor_id == visitor_id)
+    ).scalar() or 0
+    campaign_count = connection.execute(
+        select(func.count()).select_from(clicks).where(
+            clicks.c.visitor_id == visitor_id,
+            clicks.c.campaign_id == campaign_id,
+        )
+    ).scalar() or 0
+    stream_unique = True
+    if stream_id is not None:
+        stream_count = connection.execute(
+            select(func.count()).select_from(clicks).where(
+                clicks.c.visitor_id == visitor_id,
+                clicks.c.stream_id == stream_id,
+            )
+        ).scalar() or 0
+        stream_unique = stream_count == 0
+
+    return {
+        "uniqueness_campaign": campaign_count == 0,
+        "uniqueness_stream": stream_unique,
+        "uniqueness_global": global_count == 0,
+    }
+
+
+def enrich_uniqueness_context(
+    connection: Connection,
+    context: dict[str, Any],
+    *,
+    campaign_id: int,
+    stream_id: int | None = None,
+) -> None:
+    """Merge peek_uniqueness_flags() into context for filter evaluation."""
+    context.update(peek_uniqueness_flags(
+        connection,
+        ip=context.get("ip"),
+        user_agent=context.get("ua"),
+        cookie_hash=context.get("cookie_hash"),
+        campaign_id=campaign_id,
+        stream_id=stream_id,
+    ))
 
 
 def _resolve_or_create_visitor(
@@ -189,8 +296,8 @@ def record_click(
     occurred_at: datetime | None = None,
     cost_minor: int = 0,
     uniqueness_mode: str = "cookie",
-) -> str:
-    """Persist a click row and update daily aggregates. Returns the click id."""
+) -> tuple[str, bool]:
+    """Persist a click row and update daily aggregates. Returns (click_id, is_unique)."""
     ts = occurred_at or utcnow()
     click_id = generate_click_id()
 
@@ -243,6 +350,8 @@ def record_click(
         sub_id_1=context.get("sub_id_1"),
         sub_id_2=context.get("sub_id_2"),
         sub_id_3=context.get("sub_id_3"),
+        sub_ids_json=_extra_sub_ids_json(context),
+        external_id=context.get("external_id"),
         ip=context.get("ip"),
         geo_json=geo_blob,
         device_json=device_blob,
@@ -264,7 +373,7 @@ def record_click(
         is_unique=is_unique,
         cost_minor=cost_minor,
     )
-    return click_id
+    return click_id, is_unique
 
 
 def _bump_click_totals(
@@ -309,20 +418,3 @@ def _bump_click_totals(
             bots=1 if is_bot else 0,
             cost_minor=cost_minor,
         ))
-
-
-def substitute_macros(url: str, click_id: str, context: dict) -> str:
-    """Replace {subid}/{click_id}/{source}/... placeholders in an offer URL."""
-    replacements = {
-        "subid": click_id,
-        "click_id": click_id,
-        "campaign_id": str(context.get("campaign_id") or ""),
-        "source": context.get("source") or "",
-        "keyword": context.get("keyword") or "",
-        "creative": context.get("creative") or "",
-    }
-
-    def _replace(match: re.Match) -> str:
-        return replacements.get(match.group(1), match.group(0))
-
-    return _MACRO_PATTERN.sub(_replace, url)

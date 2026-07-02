@@ -35,8 +35,10 @@ def register_admin_routes(app: FastAPI) -> None:
     _network_routes(app)
     _source_routes(app)
     _click_log_routes(app)
+    _conversion_log_routes(app)
     _domain_routes(app)
     _settings_routes(app)
+    _integration_admin_routes(app)
 
 
 # ---------------------------------------------------------------------------
@@ -101,19 +103,24 @@ def _campaign_routes(app: FastAPI) -> None:
         name: str = Form(...), slug: str = Form(""),
         traffic_source_id: int = Form(None), domain_id: int = Form(None),
         default_action: str = Form("404"), uniqueness_mode: str = Form("cookie"),
-        cookie_ttl_hours: int = Form(24), is_active: bool = Form(False),
+        cookie_ttl_hours: int = Form(24), binding_enabled: bool = Form(False),
+        is_active: bool = Form(False),
         trafficback_url: str = Form(""),
         notes: str = Form(""),
     ):
         engine = app.state.engine
         with transaction(engine) as conn:
             campaigns = _table(conn, "cmp_campaigns")
+            from opentracker.core.click_api import new_click_api_token
+
             final_slug = unique_slug(conn, slug or name)
             cid = conn.execute(campaigns.insert().values(
                 name=name, slug=final_slug,
                 traffic_source_id=traffic_source_id, domain_id=domain_id,
                 default_action=default_action, uniqueness_mode=uniqueness_mode,
-                cookie_ttl_hours=cookie_ttl_hours, is_active=is_active,
+                cookie_ttl_hours=cookie_ttl_hours, binding_enabled=binding_enabled,
+                click_api_token=new_click_api_token(),
+                is_active=is_active,
                 trafficback_url=trafficback_url or None,
                 notes=notes or None, created_by=context.user_id,
             )).inserted_primary_key[0]
@@ -144,10 +151,20 @@ def _campaign_routes(app: FastAPI) -> None:
             ).mappings())
             opts = _load_campaign_options(conn)
             stream_opts = _load_stream_options(conn)
+            from opentracker.core.click_api import ensure_click_api_token
+            from opentracker.core.traffic_log import list_traffic_logs
+
+            click_api_token = ensure_click_api_token(conn, campaign_id)
+            campaign = conn.execute(
+                _select(conn, "cmp_campaigns").where(cmp_t.c.id == campaign_id)
+            ).mappings().first()
+            traffic_logs = list_traffic_logs(conn, campaign_id, limit=20)
         if campaign is None:
             return HTMLResponse("Not found", status_code=404)
         return _render(request, "campaigns/form.html", context, {
-            "campaign": campaign, "streams": streams, **opts, **stream_opts,
+            "campaign": campaign, "streams": streams, "traffic_logs": traffic_logs,
+            "click_api_token": click_api_token,
+            **opts, **stream_opts,
         })
 
     @app.post("/campaigns/{campaign_id}")
@@ -157,7 +174,8 @@ def _campaign_routes(app: FastAPI) -> None:
         name: str = Form(...), slug: str = Form(""),
         traffic_source_id: int = Form(None), domain_id: int = Form(None),
         default_action: str = Form("404"), uniqueness_mode: str = Form("cookie"),
-        cookie_ttl_hours: int = Form(24), is_active: bool = Form(False),
+        cookie_ttl_hours: int = Form(24), binding_enabled: bool = Form(False),
+        is_active: bool = Form(False),
         trafficback_url: str = Form(""),
         notes: str = Form(""),
     ):
@@ -169,11 +187,69 @@ def _campaign_routes(app: FastAPI) -> None:
                 name=name, slug=final_slug,
                 traffic_source_id=traffic_source_id, domain_id=domain_id,
                 default_action=default_action, uniqueness_mode=uniqueness_mode,
-                cookie_ttl_hours=cookie_ttl_hours, is_active=is_active,
+                cookie_ttl_hours=cookie_ttl_hours, binding_enabled=binding_enabled,
+                is_active=is_active,
                 trafficback_url=trafficback_url or None,
                 notes=notes or None,
             ))
         return _toast(f"/campaigns/{campaign_id}", "Кампания сохранена")
+
+    @app.post("/campaigns/{campaign_id}/regenerate-click-token")
+    def campaign_regenerate_click_token(campaign_id: int, context: WriteContext):
+        from opentracker.core.click_api import new_click_api_token
+
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            campaigns = _table(conn, "cmp_campaigns")
+            conn.execute(campaigns.update().where(campaigns.c.id == campaign_id).values(
+                click_api_token=new_click_api_token(),
+            ))
+        return _toast(f"/campaigns/{campaign_id}", "Click API token обновлён")
+
+    @app.post("/campaigns/{campaign_id}/simulate")
+    def campaign_simulate(
+        request: Request, campaign_id: int,
+        context: CurrentContext,
+        country: str = Form(""),
+        ip: str = Form(""),
+        source: str = Form(""),
+        keyword: str = Form(""),
+        user_agent: str = Form("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120"),
+    ):
+        from opentracker.core.ingest import SyncIngestor
+        from opentracker.core.traffic_log import TrafficLog
+
+        engine = app.state.engine
+        params: dict[str, str] = {}
+        if source:
+            params["source"] = source
+        if keyword:
+            params["keyword"] = keyword
+        overrides: dict = {}
+        if country:
+            overrides["country"] = country.strip().upper()
+        with transaction(engine) as conn:
+            cmp_t = _table(conn, "cmp_campaigns")
+            campaign = conn.execute(
+                select(cmp_t.c.slug).where(cmp_t.c.id == campaign_id).limit(1)
+            ).first()
+            if campaign is None:
+                return HTMLResponse("Not found", status_code=404)
+            traffic_log = TrafficLog()
+            SyncIngestor().handle(
+                conn,
+                campaign_slug=campaign._mapping["slug"],
+                params=params,
+                ip=ip or None,
+                user_agent=user_agent or None,
+                accept_language=None,
+                referer=None,
+                dry_run=True,
+                traffic_log=traffic_log,
+                persist_traffic_log=True,
+                context_overrides=overrides or None,
+            )
+        return _toast(f"/campaigns/{campaign_id}#traffic-log", "Симуляция выполнена")
 
     @app.post("/campaigns/{campaign_id}/delete")
     def campaign_delete(campaign_id: int, context: DeleteContext):
@@ -207,8 +283,10 @@ def _stream_routes(app: FastAPI) -> None:
         request: Request, campaign_id: int,
         context: WriteContext,
         name: str = Form("Stream"), mode: str = Form("without_rotation"),
+        stream_type: str = Form("regular"),
         output_type: str = Form("offer"), offer_id: int = Form(None),
         landing_id: int = Form(None), redirect_type: str = Form("http302"),
+        health_action: str = Form("none"),
         is_active: bool = Form(False),
     ):
         engine = app.state.engine
@@ -220,11 +298,58 @@ def _stream_routes(app: FastAPI) -> None:
             ).scalar() or -1
             conn.execute(streams.insert().values(
                 campaign_id=campaign_id, name=name, position=max_pos + 1,
+                stream_type=stream_type or "regular",
                 mode=mode, output_type=output_type, offer_id=offer_id,
                 landing_id=landing_id, redirect_type=redirect_type,
+                health_action=(
+                    health_action if health_action in ("none", "disable", "webhook") else "none"
+                ),
                 is_active=is_active,
             ))
         return _toast(f"/campaigns/{campaign_id}", "Поток добавлен")
+
+    @app.post("/streams/{stream_id}")
+    def stream_update(
+        stream_id: int, context: WriteContext,
+        name: str = Form(...), mode: str = Form("without_rotation"),
+        stream_type: str = Form("regular"),
+        output_type: str = Form("offer"), offer_id: int = Form(None),
+        landing_id: int = Form(None),         redirect_type: str = Form("http302"),
+        health_action: str = Form("none"),
+        is_active: bool = Form(False),
+        filter_logic: str = Form("and"),
+    ):
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            streams = _table(conn, "cmp_streams")
+            row = conn.execute(
+                select(streams.c.campaign_id).where(streams.c.id == stream_id)
+            ).first()
+            if row is None:
+                return HTMLResponse("Not found", status_code=404)
+            conn.execute(streams.update().where(streams.c.id == stream_id).values(
+                name=name, mode=mode, stream_type=stream_type or "regular",
+                output_type=output_type, offer_id=offer_id, landing_id=landing_id,
+                redirect_type=redirect_type,
+                health_action=(
+                    health_action if health_action in ("none", "disable", "webhook") else "none"
+                ),
+                is_active=is_active,
+                filter_logic=filter_logic if filter_logic in ("and", "or") else "and",
+            ))
+        return _toast(f"/streams/{stream_id}", "Поток сохранён")
+
+    @app.post("/streams/{stream_id}/health-check")
+    def stream_health_check(stream_id: int, context: WriteContext):
+        from opentracker.core.health_monitor import check_stream_health
+
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            result = check_stream_health(conn, stream_id)
+        status = "OK" if result.ok else result.detail
+        if result.action_taken:
+            status += f" ({result.action_taken})"
+        return _toast(f"/streams/{stream_id}", f"Health: {status}")
 
     @app.post("/streams/{stream_id}/delete")
     def stream_delete(stream_id: int, context: DeleteContext):
@@ -294,6 +419,7 @@ def _stream_routes(app: FastAPI) -> None:
         return _render(request, "campaigns/stream.html", context, {
             "stream": stream, "filters": filters,
             "field_options": _FILTER_FIELDS, "op_options": _FILTER_OPS,
+            "stream_type_options": _STREAM_TYPES,
             **stream_opts,
         })
 
@@ -309,6 +435,16 @@ _FILTER_FIELDS = [
     ("keyword", "Ключевик"), ("source", "Источник"), ("creative", "Креатив"),
     ("sub_id_1", "Sub ID 1"), ("sub_id_2", "Sub ID 2"), ("sub_id_3", "Sub ID 3"),
     ("hour", "Час"), ("dow", "День недели"),
+    ("uniqueness", "Уникальность"),
+    ("uniqueness_campaign", "Уникальность (кампания)"),
+    ("uniqueness_stream", "Уникальность (поток)"),
+    ("uniqueness_global", "Уникальность (глобально)"),
+]
+
+_STREAM_TYPES = [
+    ("regular", "Regular"),
+    ("forced", "Forced"),
+    ("default", "Default"),
 ]
 
 _FILTER_OPS = [
@@ -317,6 +453,7 @@ _FILTER_OPS = [
     ("gt", "больше"), ("lt", "меньше"), ("range", "диапазон"),
     ("version_min", "версия ≥"), ("version_max", "версия ≤"),
     ("ip_in", "IP/CIDR"),
+    ("is_empty", "пусто (@empty)"),
 ]
 
 
@@ -339,11 +476,16 @@ def _offer_routes(app: FastAPI) -> None:
     @app.get("/offers", response_class=HTMLResponse)
     def offers_list(request: Request, context: CurrentContext):
         engine = app.state.engine
+        from opentracker.core.conversion_cap import offer_cap_info
+
         with transaction(engine) as conn:
             rows = list(conn.execute(
                 select(_table(conn, "cat_offers")).order_by(_table(conn, "cat_offers").c.id.desc())
             ).mappings())
-        return _render(request, "offers/list.html", context, {"offers": rows})
+            cap_by_id = {r["id"]: offer_cap_info(conn, r["id"]) for r in rows}
+        return _render(request, "offers/list.html", context, {
+            "offers": rows, "cap_by_id": cap_by_id,
+        })
 
     @app.post("/offers/new")
     def offer_create(
@@ -352,6 +494,8 @@ def _offer_routes(app: FastAPI) -> None:
         url: str = Form(...), payout_minor: float = Form(0),
         currency: str = Form("USD"), is_active: bool = Form(False),
         notes: str = Form(""),
+        cap_daily: int | None = Form(default=None), cap_timezone: str = Form("UTC"),
+        alternative_offer_id: int | None = Form(default=None), allow_upsells: bool = Form(False),
     ):
         engine = app.state.engine
         with transaction(engine) as conn:
@@ -359,8 +503,59 @@ def _offer_routes(app: FastAPI) -> None:
                 name=name, affiliate_network_id=affiliate_network_id, url=url,
                 payout_minor=int(round(payout_minor * 100)), currency=currency[:3].upper(),
                 is_active=is_active, notes=notes or None,
+                cap_daily=cap_daily if cap_daily and cap_daily > 0 else None,
+                cap_timezone=(cap_timezone or "UTC").strip() or "UTC",
+                alternative_offer_id=alternative_offer_id or None,
+                allow_upsells=allow_upsells,
             ))
         return _toast("/offers", "Оффер создан")
+
+    @app.get("/offers/{offer_id}", response_class=HTMLResponse)
+    def offer_edit(request: Request, offer_id: int, context: CurrentContext):
+        engine = app.state.engine
+        from opentracker.core.conversion_cap import offer_cap_info
+
+        with transaction(engine) as conn:
+            offers_t = _table(conn, "cat_offers")
+            offer = conn.execute(
+                select(offers_t).where(offers_t.c.id == offer_id)
+            ).mappings().first()
+            if offer is None:
+                return HTMLResponse("Not found", status_code=404)
+            all_offers = list(conn.execute(
+                select(_table(conn, "cat_offers").c.id, _table(conn, "cat_offers").c.name)
+                .where(_table(conn, "cat_offers").c.id != offer_id)
+                .order_by(_table(conn, "cat_offers").c.name)
+            ).mappings())
+            cap = offer_cap_info(conn, offer_id)
+        return _render(request, "offers/edit.html", context, {
+            "offer": offer, "all_offers": all_offers, "cap": cap,
+        })
+
+    @app.post("/offers/{offer_id}")
+    def offer_update(
+        request: Request, offer_id: int, context: WriteContext,
+        name: str = Form(...), url: str = Form(...),
+        payout_minor: float = Form(0), currency: str = Form("USD"),
+        is_active: bool = Form(False), notes: str = Form(""),
+        cap_daily: int | None = Form(default=None), cap_timezone: str = Form("UTC"),
+        alternative_offer_id: int | None = Form(default=None),
+        allow_upsells: bool = Form(False),
+    ):
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            offers = _table(conn, "cat_offers")
+            conn.execute(offers.update().where(offers.c.id == offer_id).values(
+                name=name, url=url,
+                payout_minor=int(round(payout_minor * 100)),
+                currency=currency[:3].upper(),
+                is_active=is_active, notes=notes or None,
+                cap_daily=cap_daily if cap_daily and cap_daily > 0 else None,
+                cap_timezone=(cap_timezone or "UTC").strip() or "UTC",
+                alternative_offer_id=alternative_offer_id or None,
+                allow_upsells=allow_upsells,
+            ))
+        return _toast(f"/offers/{offer_id}", "Оффер сохранён")
 
     @app.post("/offers/{offer_id}/delete")
     def offer_delete(offer_id: int, context: DeleteContext):
@@ -393,19 +588,61 @@ def _landing_routes(app: FastAPI) -> None:
         return _render(request, "landings/list.html", context, {"landings": rows})
 
     @app.post("/landings/new")
-    def landing_create(
+    async def landing_create(
         request: Request, context: WriteContext,
-        name: str = Form(...), url: str = Form(...),
+        name: str = Form(...), url: str = Form(""),
+        landing_type: str = Form("redirect"),
         offer_id: int = Form(None), is_active: bool = Form(False),
         notes: str = Form(""),
     ):
         engine = app.state.engine
         with transaction(engine) as conn:
-            conn.execute(_table(conn, "cat_landings").insert().values(
-                name=name, url=url, offer_id=offer_id,
-                is_active=is_active, notes=notes or None,
+            result = conn.execute(_table(conn, "cat_landings").insert().values(
+                name=name,
+                url=url or f"https://example.com/lp/{name}",
+                landing_type=landing_type,
+                is_local=landing_type == "local",
+                offer_id=offer_id,
+                is_active=is_active,
+                notes=notes or None,
             ))
+            landing_id = result.inserted_primary_key[0]
+            if landing_type == "local":
+                form = await request.form()
+                upload = form.get("zip_file")
+                if upload and hasattr(upload, "read"):
+                    from opentracker.core.landing_serve import extract_landing_zip
+                    extract_landing_zip(landing_id, await upload.read())
         return _toast("/landings", "Лендинг создан")
+
+    @app.post("/landings/{landing_id}/upload")
+    async def landing_upload(landing_id: int, request: Request, context: WriteContext):
+        engine = app.state.engine
+        form = await request.form()
+        upload = form.get("zip_file")
+        if not upload or not hasattr(upload, "read"):
+            return _toast("/landings", "ZIP не выбран")
+        from opentracker.core.landing_serve import extract_landing_zip
+        with transaction(engine) as conn:
+            info = extract_landing_zip(landing_id, await upload.read())
+            if info.get("ok"):
+                conn.execute(
+                    _table(conn, "cat_landings").update()
+                    .where(_table(conn, "cat_landings").c.id == landing_id)
+                    .values(landing_type="local", is_local=True)
+                )
+        msg = f"ZIP: {info.get('files', 0)} files" if info.get("ok") else info.get("error", "fail")
+        return _toast("/landings", msg)
+
+    @app.post("/landings/{landing_id}/health-check")
+    def landing_health_check(landing_id: int, context: WriteContext):
+        from opentracker.core.health_monitor import check_landing_health
+
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            result = check_landing_health(conn, landing_id)
+        status = "OK" if result.ok else result.detail
+        return _toast("/landings", f"Health: {status}")
 
     @app.post("/landings/{landing_id}/delete")
     def landing_delete(landing_id: int, context: DeleteContext):
@@ -478,10 +715,14 @@ def _source_routes(app: FastAPI) -> None:
         sub_id_params: str = Form(""),
         cost_sync_json: str = Form(""),
         api_key: str = Form(""), notes: str = Form(""),
+        outgoing_postback_url: str = Form(""),
+        outgoing_status_filter: str = Form(""),
+        external_id_param: str = Form("external_id"),
     ):
         engine = app.state.engine
         subs = [s.strip() for s in sub_id_params.split(",") if s.strip()] or None
         cost_sync = cost_sync_json.strip() or None
+        status_filter = outgoing_status_filter.strip() or None
         with transaction(engine) as conn:
             conn.execute(_table(conn, "cat_traffic_sources").insert().values(
                 name=name, slug=unique_slug(conn, name, table="cat_traffic_sources"),
@@ -490,8 +731,60 @@ def _source_routes(app: FastAPI) -> None:
                 sub_id_params=subs,
                 cost_sync_json=cost_sync,
                 api_key=api_key or None, notes=notes or None,
+                outgoing_postback_url=outgoing_postback_url.strip() or None,
+                outgoing_status_filter=status_filter,
+                external_id_param=external_id_param.strip() or "external_id",
             ))
         return _toast("/sources", "Источник создан")
+
+    @app.get("/sources/{source_id}", response_class=HTMLResponse)
+    def source_edit(request: Request, source_id: int, context: CurrentContext):
+        from opentracker.core.outgoing_postback import list_outgoing_postbacks
+
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            src_t = _table(conn, "cat_traffic_sources")
+            source = conn.execute(
+                select(src_t).where(src_t.c.id == source_id)
+            ).mappings().first()
+            if source is None:
+                return HTMLResponse("Not found", status_code=404)
+            logs = list_outgoing_postbacks(conn, traffic_source_id=source_id, limit=30)
+        return _render(request, "sources/edit.html", context, {
+            "source": source, "outgoing_logs": logs,
+        })
+
+    @app.post("/sources/{source_id}")
+    def source_update(
+        source_id: int, context: WriteContext,
+        name: str = Form(...), source_param: str = Form("source"),
+        keyword_param: str = Form("keyword"), creative_param: str = Form("creative"),
+        sub_id_params: str = Form(""),
+        cost_sync_json: str = Form(""),
+        api_key: str = Form(""),
+        notes: str = Form(""),
+        outgoing_postback_url: str = Form(""),
+        outgoing_status_filter: str = Form(""),
+        external_id_param: str = Form("external_id"),
+    ):
+        engine = app.state.engine
+        subs = [s.strip() for s in sub_id_params.split(",") if s.strip()] or None
+        cost_sync = cost_sync_json.strip() or None
+        status_filter = outgoing_status_filter.strip() or None
+        with transaction(engine) as conn:
+            src_t = _table(conn, "cat_traffic_sources")
+            conn.execute(src_t.update().where(src_t.c.id == source_id).values(
+                name=name,
+                source_param=source_param, keyword_param=keyword_param,
+                creative_param=creative_param,
+                sub_id_params=subs,
+                cost_sync_json=cost_sync,
+                api_key=api_key or None, notes=notes or None,
+                outgoing_postback_url=outgoing_postback_url.strip() or None,
+                outgoing_status_filter=status_filter,
+                external_id_param=external_id_param.strip() or "external_id",
+            ))
+        return _toast(f"/sources/{source_id}", "Источник сохранён")
 
     @app.post("/sources/{source_id}/delete")
     def source_delete(source_id: int, context: DeleteContext):
@@ -502,7 +795,70 @@ def _source_routes(app: FastAPI) -> None:
         return _toast("/sources", "Источник удалён")
 
 
+def _parse_date(value: str | None):
+    from datetime import date as date_cls
+    if not value:
+        return None
+    try:
+        return date_cls.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _optional_bool_triplet(value: str | None) -> bool | None:
+    if value == "1":
+        return True
+    if value == "0":
+        return False
+    return None
+
+
 def _click_log_routes(app: FastAPI) -> None:
+    PAGE_SIZE = 50
+
+    def _filters_from_query(
+        campaign_id, stream_id, is_bot, is_unique, country, sub_id,
+        click_id, date_from, date_to,
+    ):
+        from opentracker.core.click_log import ClickLogFilters
+        return ClickLogFilters(
+            campaign_id=campaign_id or None,
+            stream_id=stream_id or None,
+            is_bot=_optional_bool_triplet(is_bot),
+            is_unique=_optional_bool_triplet(is_unique),
+            country=(country or "").strip().upper() or None,
+            sub_id=(sub_id or "").strip() or None,
+            click_id=(click_id or "").strip() or None,
+            date_from=_parse_date(date_from),
+            date_to=_parse_date(date_to),
+        )
+
+    def _filter_query_string(filters, page: int) -> str:
+        parts = [f"page={page}"]
+        if filters.campaign_id:
+            parts.append(f"campaign_id={filters.campaign_id}")
+        if filters.stream_id:
+            parts.append(f"stream_id={filters.stream_id}")
+        if filters.is_bot is True:
+            parts.append("is_bot=1")
+        elif filters.is_bot is False:
+            parts.append("is_bot=0")
+        if filters.is_unique is True:
+            parts.append("is_unique=1")
+        elif filters.is_unique is False:
+            parts.append("is_unique=0")
+        if filters.country:
+            parts.append(f"country={filters.country}")
+        if filters.sub_id:
+            parts.append(f"sub_id={filters.sub_id}")
+        if filters.click_id:
+            parts.append(f"click_id={filters.click_id}")
+        if filters.date_from:
+            parts.append(f"date_from={filters.date_from.isoformat()}")
+        if filters.date_to:
+            parts.append(f"date_to={filters.date_to.isoformat()}")
+        return "&".join(parts)
+
     @app.get("/clicks", response_class=HTMLResponse)
     def clicks_list(
         request: Request,
@@ -510,34 +866,43 @@ def _click_log_routes(app: FastAPI) -> None:
         campaign_id: int | None = None,
         stream_id: int | None = None,
         is_bot: str | None = None,
+        is_unique: str | None = None,
+        country: str | None = None,
+        sub_id: str | None = None,
+        click_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        page: int = 1,
     ):
-        from opentracker.core.click_log import list_clicks
+        from opentracker.core.click_log import count_clicks, list_clicks
 
+        page = max(1, page)
+        filters = _filters_from_query(
+            campaign_id, stream_id, is_bot, is_unique, country,
+            sub_id, click_id, date_from, date_to,
+        )
         engine = app.state.engine
-        bot_filter = None
-        if is_bot == "1":
-            bot_filter = True
-        elif is_bot == "0":
-            bot_filter = False
         with transaction(engine) as conn:
+            total = count_clicks(conn, filters=filters)
             clicks = list_clicks(
-                conn,
-                campaign_id=campaign_id,
-                stream_id=stream_id,
-                is_bot=bot_filter,
-                limit=100,
+                conn, filters=filters, limit=PAGE_SIZE,
+                offset=(page - 1) * PAGE_SIZE,
             )
             campaigns = list(conn.execute(
                 _select(conn, "cmp_campaigns").order_by(_table(conn, "cmp_campaigns").c.name)
             ).mappings())
+        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        export_qs = _filter_query_string(filters, 1).replace("page=1&", "").replace("page=1", "")
         return _render(request, "clicks/list.html", context, {
             "clicks": clicks,
             "campaigns": campaigns,
-            "filters": {
-                "campaign_id": campaign_id,
-                "stream_id": stream_id,
-                "is_bot": is_bot or "",
-            },
+            "filters": filters,
+            "page": page,
+            "total": total,
+            "total_pages": total_pages,
+            "page_size": PAGE_SIZE,
+            "filter_qs": _filter_query_string(filters, page),
+            "export_qs": export_qs,
         })
 
     @app.get("/clicks/export.csv")
@@ -547,30 +912,193 @@ def _click_log_routes(app: FastAPI) -> None:
         campaign_id: int | None = None,
         stream_id: int | None = None,
         is_bot: str | None = None,
+        is_unique: str | None = None,
+        country: str | None = None,
+        sub_id: str | None = None,
+        click_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
     ):
         from fastapi.responses import Response
 
         from opentracker.core.click_log import clicks_to_csv, list_clicks
 
-        bot_filter = None
-        if is_bot == "1":
-            bot_filter = True
-        elif is_bot == "0":
-            bot_filter = False
+        filters = _filters_from_query(
+            campaign_id, stream_id, is_bot, is_unique, country,
+            sub_id, click_id, date_from, date_to,
+        )
         engine = app.state.engine
         with transaction(engine) as conn:
-            rows = list_clicks(
-                conn,
-                campaign_id=campaign_id,
-                stream_id=stream_id,
-                is_bot=bot_filter,
-                limit=5000,
-            )
+            rows = list_clicks(conn, filters=filters, limit=10000, offset=0)
         csv_text = clicks_to_csv(rows)
         return Response(
             content=csv_text,
             media_type="text/csv",
             headers={"Content-Disposition": 'attachment; filename="clicks.csv"'},
+        )
+
+    @app.get("/clicks/export.xlsx")
+    def clicks_export_xlsx(
+        request: Request,
+        context: CurrentContext,
+        campaign_id: int | None = None,
+        stream_id: int | None = None,
+        is_bot: str | None = None,
+        is_unique: str | None = None,
+        country: str | None = None,
+        sub_id: str | None = None,
+        click_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ):
+        from fastapi.responses import Response
+
+        from opentracker.core.click_log import list_clicks
+        from opentracker.core.export import rows_to_xlsx
+
+        filters = _filters_from_query(
+            campaign_id, stream_id, is_bot, is_unique, country,
+            sub_id, click_id, date_from, date_to,
+        )
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            rows = list_clicks(conn, filters=filters, limit=10000, offset=0)
+        data = rows_to_xlsx(rows, sheet_name="Clicks")
+        return Response(
+            content=data,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="clicks.xlsx"'},
+        )
+
+
+def _conversion_log_routes(app: FastAPI) -> None:
+    PAGE_SIZE = 50
+
+    def _filters_from_query(
+        campaign_id, stream_id, status, click_id, date_from, date_to,
+    ):
+        from opentracker.core.conversion_log import ConversionLogFilters
+        return ConversionLogFilters(
+            campaign_id=campaign_id or None,
+            stream_id=stream_id or None,
+            status=(status or "").strip() or None,
+            click_id=(click_id or "").strip() or None,
+            date_from=_parse_date(date_from),
+            date_to=_parse_date(date_to),
+        )
+
+    def _filter_query_string(filters, page: int) -> str:
+        parts = [f"page={page}"]
+        if filters.campaign_id:
+            parts.append(f"campaign_id={filters.campaign_id}")
+        if filters.stream_id:
+            parts.append(f"stream_id={filters.stream_id}")
+        if filters.status:
+            parts.append(f"status={filters.status}")
+        if filters.click_id:
+            parts.append(f"click_id={filters.click_id}")
+        if filters.date_from:
+            parts.append(f"date_from={filters.date_from.isoformat()}")
+        if filters.date_to:
+            parts.append(f"date_to={filters.date_to.isoformat()}")
+        return "&".join(parts)
+
+    @app.get("/conversions", response_class=HTMLResponse)
+    def conversions_list(
+        request: Request,
+        context: CurrentContext,
+        campaign_id: int | None = None,
+        stream_id: int | None = None,
+        status: str | None = None,
+        click_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        page: int = 1,
+    ):
+        from opentracker.core.conversion_log import count_conversions, list_conversions
+
+        page = max(1, page)
+        filters = _filters_from_query(
+            campaign_id, stream_id, status, click_id, date_from, date_to,
+        )
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            total = count_conversions(conn, filters=filters)
+            conversions = list_conversions(
+                conn, filters=filters, limit=PAGE_SIZE,
+                offset=(page - 1) * PAGE_SIZE,
+            )
+            campaigns = list(conn.execute(
+                _select(conn, "cmp_campaigns").order_by(_table(conn, "cmp_campaigns").c.name)
+            ).mappings())
+        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        export_qs = _filter_query_string(filters, 1).replace("page=1&", "").replace("page=1", "")
+        return _render(request, "conversions/list.html", context, {
+            "conversions": conversions,
+            "campaigns": campaigns,
+            "filters": filters,
+            "page": page,
+            "total": total,
+            "total_pages": total_pages,
+            "page_size": PAGE_SIZE,
+            "filter_qs": _filter_query_string(filters, page),
+            "export_qs": export_qs,
+        })
+
+    @app.get("/conversions/export.csv")
+    def conversions_export_csv(
+        request: Request,
+        context: CurrentContext,
+        campaign_id: int | None = None,
+        stream_id: int | None = None,
+        status: str | None = None,
+        click_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ):
+        from fastapi.responses import Response
+
+        from opentracker.core.conversion_log import conversions_to_csv, list_conversions
+
+        filters = _filters_from_query(
+            campaign_id, stream_id, status, click_id, date_from, date_to,
+        )
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            rows = list_conversions(conn, filters=filters, limit=10000, offset=0)
+        return Response(
+            content=conversions_to_csv(rows),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="conversions.csv"'},
+        )
+
+    @app.get("/conversions/export.xlsx")
+    def conversions_export_xlsx(
+        request: Request,
+        context: CurrentContext,
+        campaign_id: int | None = None,
+        stream_id: int | None = None,
+        status: str | None = None,
+        click_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ):
+        from fastapi.responses import Response
+
+        from opentracker.core.conversion_log import list_conversions
+        from opentracker.core.export import rows_to_xlsx
+
+        filters = _filters_from_query(
+            campaign_id, stream_id, status, click_id, date_from, date_to,
+        )
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            rows = list_conversions(conn, filters=filters, limit=10000, offset=0)
+        data = rows_to_xlsx(rows, sheet_name="Conversions")
+        return Response(
+            content=data,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="conversions.xlsx"'},
         )
 
 
@@ -613,26 +1141,118 @@ def _domain_routes(app: FastAPI) -> None:
 def _settings_routes(app: FastAPI) -> None:
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, context: CurrentContext):
+        from opentracker.core.custom_metrics import list_conversion_types, list_custom_metrics
+        from opentracker.core.health_monitor import get_health_webhook_url
         from opentracker.core.webhooks import get_webhook_url
 
         engine = app.state.engine
         with transaction(engine) as conn:
             webhook_url = get_webhook_url(conn)
+            health_webhook_url = get_health_webhook_url(conn)
+            metrics = list_custom_metrics(conn)
+            conv_types = list_conversion_types(conn)
         return _render(request, "settings/form.html", context, {
             "webhook_url": webhook_url or "",
+            "health_webhook_url": health_webhook_url or "",
+            "custom_metrics": metrics,
+            "conversion_types": conv_types,
         })
 
     @app.post("/settings")
     def settings_save(
         request: Request, context: WriteContext,
         webhook_url: str = Form(""),
+        health_webhook_url: str = Form(""),
     ):
+        from opentracker.core.health_monitor import set_health_webhook_url
         from opentracker.core.webhooks import set_webhook_url
 
         engine = app.state.engine
         with transaction(engine) as conn:
             set_webhook_url(conn, webhook_url.strip() or None)
+            set_health_webhook_url(conn, health_webhook_url.strip() or None)
         return _toast("/settings", "Настройки сохранены")
+
+    @app.post("/settings/metrics/new")
+    def metric_create(
+        context: WriteContext,
+        slug: str = Form(...),
+        label: str = Form(...),
+        formula: str = Form(...),
+        format: str = Form("number"),
+    ):
+        from opentracker.core.custom_metrics import create_custom_metric
+
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            create_custom_metric(conn, slug=slug, label=label, formula=formula, format=format)
+        return _toast("/settings", "Метрика создана")
+
+    @app.post("/settings/metrics/{metric_id}/delete")
+    def metric_delete(metric_id: int, context: DeleteContext):
+        from opentracker.core.custom_metrics import delete_custom_metric
+
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            ok = delete_custom_metric(conn, metric_id)
+        msg = "Метрика удалена" if ok else "Нельзя удалить встроенную метрику"
+        return _toast("/settings", msg)
+
+
+def _integration_admin_routes(app: FastAPI) -> None:
+    @app.get("/integrations", response_class=HTMLResponse)
+    def integrations_list(request: Request, context: CurrentContext):
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            campaigns = _table(conn, "cmp_campaigns")
+            campaign_rows = list(conn.execute(
+                select(campaigns.c.id, campaigns.c.name).order_by(campaigns.c.name)
+            ).mappings())
+            campaign_names = {c["id"]: c["name"] for c in campaign_rows}
+            rows = [
+                {**r, "campaign_name": campaign_names.get(r["campaign_id"])}
+                for r in conn.execute(
+                    select(_table(conn, "cmp_integrations")).order_by(
+                        _table(conn, "cmp_integrations").c.id.desc())
+                ).mappings()
+            ]
+            capi_log = list(conn.execute(
+                select(_table(conn, "capi_events")).order_by(
+                    _table(conn, "capi_events").c.id.desc()).limit(50)
+            ).mappings())
+        return _render(request, "integrations/list.html", context, {
+            "integrations": rows,
+            "capi_log": capi_log,
+            "campaigns": campaign_rows,
+        })
+
+    @app.post("/integrations/new")
+    def integration_create(
+        context: WriteContext,
+        name: str = Form(...),
+        kind: str = Form(...),
+        config_json: str = Form("{}"),
+        is_active: bool = Form(False),
+        campaign_id: str = Form(""),
+    ):
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            conn.execute(_table(conn, "cmp_integrations").insert().values(
+                name=name,
+                kind=kind,
+                config_json=config_json or "{}",
+                is_active=is_active,
+                campaign_id=int(campaign_id) if campaign_id.strip() else None,
+            ))
+        return _toast("/integrations", "Интеграция создана")
+
+    @app.post("/integrations/{integration_id}/delete")
+    def integration_delete(integration_id: int, context: DeleteContext):
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            conn.execute(_table(conn, "cmp_integrations").delete().where(
+                _table(conn, "cmp_integrations").c.id == integration_id))
+        return _toast("/integrations", "Интеграция удалена")
 
 
 # ---------------------------------------------------------------------------

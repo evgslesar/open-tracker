@@ -9,6 +9,10 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.engine import Connection
 
 from opentracker.core import filters
+from opentracker.core.binding import VisitorBinding
+from opentracker.core.clicks import enrich_uniqueness_context
+from opentracker.core.conversion_cap import filter_capped_targets, resolve_capped_offer
+from opentracker.core.traffic_log import TrafficLog
 
 
 def _table(connection: Connection, name: str):
@@ -54,19 +58,24 @@ def _within_schedule(schedule_json: str | None, context: dict) -> bool:
 
     schedule_json: {"dow": [0..6], "hours": [0..23]}. Empty/missing = always.
     """
+    return _schedule_rejection(schedule_json, context) is None
+
+
+def _schedule_rejection(schedule_json: str | None, context: dict) -> str | None:
+    """Return a rejection reason when outside the schedule, else None."""
     if not schedule_json:
-        return True
+        return None
     try:
         sched = json.loads(schedule_json)
     except (ValueError, TypeError):
-        return True
+        return None
     allowed_dow = sched.get("dow")
     if isinstance(allowed_dow, list) and context.get("dow") not in allowed_dow:
-        return False
+        return "schedule (day of week)"
     allowed_hours = sched.get("hours")
     if isinstance(allowed_hours, list) and context.get("hour") not in allowed_hours:
-        return False
-    return True
+        return "schedule (hour)"
+    return None
 
 
 def _cap_period_conds(stream_id: int, period: str, today: date, clicks):
@@ -85,6 +94,11 @@ def _cap_period_conds(stream_id: int, period: str, today: date, clicks):
 
 def _stream_under_cap(connection: Connection, stream_row, today: date) -> bool:
     """True if the stream has not yet hit its click/visitor cap for the period."""
+    return _stream_cap_reason(connection, stream_row, today) is None
+
+
+def _stream_cap_reason(connection: Connection, stream_row, today: date) -> str | None:
+    """Return cap rejection reason, or None when the stream is under its cap."""
     m = stream_row._mapping
     period = m["cap_period"] or "total"
     clicks = _table(connection, "clicks")
@@ -96,7 +110,7 @@ def _stream_under_cap(connection: Connection, stream_row, today: date) -> bool:
             select(func.count()).select_from(clicks).where(and_(*conds))
         ).scalar() or 0
         if count >= cap_clicks:
-            return False
+            return "cap (clicks)"
 
     cap_visitors = m["cap_visitors"]
     if cap_visitors:
@@ -106,21 +120,98 @@ def _stream_under_cap(connection: Connection, stream_row, today: date) -> bool:
             .where(and_(*conds, clicks.c.visitor_id.is_not(None)))
         ).scalar() or 0
         if visitor_count >= cap_visitors:
-            return False
+            return "cap (visitors)"
 
+    return None
+
+
+def _stream_type(stream_row) -> str:
+    return stream_row._mapping.get("stream_type") or "regular"
+
+
+def _stream_passes_checks(
+    connection: Connection,
+    stream_row,
+    context: dict,
+    today: date,
+    traffic_log: TrafficLog | None,
+    *,
+    check_filters: bool,
+) -> bool:
+    """Return True when schedule, caps, and (optionally) filters all pass."""
+    m = stream_row._mapping
+    if traffic_log:
+        traffic_log.checking_stream(m["id"], m["name"])
+    sched_reason = _schedule_rejection(m["schedule_json"], context)
+    if sched_reason:
+        if traffic_log:
+            traffic_log.stream_rejected(m["id"], sched_reason)
+        return False
+    cap_reason = _stream_cap_reason(connection, stream_row, today)
+    if cap_reason:
+        if traffic_log:
+            traffic_log.stream_rejected(m["id"], cap_reason)
+        return False
+    if check_filters:
+        filter_ctx = dict(context)
+        enrich_uniqueness_context(
+            connection,
+            filter_ctx,
+            campaign_id=m["campaign_id"],
+            stream_id=m["id"],
+        )
+        conditions = load_stream_conditions(connection, m["id"])
+        logic = m.get("filter_logic") or "and"
+        failed = filters.first_failed_stream_filter(conditions, filter_ctx, logic)
+        if failed is not None:
+            if traffic_log:
+                traffic_log.stream_rejected(m["id"], filters.format_failed_condition(failed))
+            return False
+    if traffic_log:
+        traffic_log.stream_eligible(m["id"])
     return True
 
 
-def resolve_stream(connection: Connection, campaign_id: int, context: dict) -> StreamResolution:
+def _pick_eligible_stream(
+    connection: Connection,
+    eligible: list,
+    traffic_log: TrafficLog | None,
+) -> object:
+    """Pick one stream from the eligible regular set (mode-aware)."""
+    mode = eligible[0]._mapping["mode"] or "without_rotation"
+    if mode == "without_rotation" or len(eligible) == 1:
+        chosen = eligible[0]
+        if traffic_log and len(eligible) > 1:
+            traffic_log.info(f"Mode {mode}: first eligible stream wins")
+    else:
+        if traffic_log:
+            traffic_log.info(f"Mode {mode}: weighted random among {len(eligible)} streams")
+        weights = []
+        for row in eligible:
+            targets = fetch_stream_targets(connection, row._mapping["id"])
+            if targets:
+                weights.append(sum(max(int(t["weight"]) or 1, 1) for t in targets))
+            else:
+                weights.append(1)
+        chosen = random.choices(eligible, weights=weights, k=1)[0]
+    return chosen
+
+
+def resolve_stream(
+    connection: Connection,
+    campaign_id: int,
+    context: dict,
+    *,
+    traffic_log: TrafficLog | None = None,
+    binding: VisitorBinding | None = None,
+) -> StreamResolution:
     """Pick the stream that should handle this click.
 
-    Semantics (Keitaro-compatible):
-      - Streams are evaluated in `position` order.
-      - without_rotation: the first stream whose filters + schedule + caps pass
-        wins; if none match, fall through to the last stream.
-      - weight / ab: among the *eligible* streams, pick one by weighted random.
-      - The last stream is always the catch-all (its own filters still apply,
-        but if even that fails the campaign's default_action is used).
+    Keitaro-compatible stream types (evaluated in order):
+      1. Forced — checked first by position; first match wins.
+      2. Regular — filters + schedule + caps; mode controls rotation.
+      3. Default — catch-all when nothing else matched (filters ignored).
+      4. Campaign default_action when no stream is available.
     """
     streams = _table(connection, "cmp_streams")
     rows = connection.execute(
@@ -130,62 +221,107 @@ def resolve_stream(connection: Connection, campaign_id: int, context: dict) -> S
     ).all()
 
     if not rows:
+        if traffic_log:
+            traffic_log.info("No active streams — campaign default action")
         return StreamResolution(None, None, None, "action", action="404")
 
     today = utcnow_date()
-    eligible = []
-    for row in rows:
-        if not _within_schedule(row._mapping["schedule_json"], context):
-            continue
-        if not _stream_under_cap(connection, row, today):
-            continue
-        conditions = load_stream_conditions(connection, row._mapping["id"])
-        if filters.evaluate(conditions, context):
-            eligible.append(row)
+    forced = [r for r in rows if _stream_type(r) == "forced"]
+    regular = [r for r in rows if _stream_type(r) == "regular"]
+    default_streams = [r for r in rows if _stream_type(r) == "default"]
 
-    if not eligible:
-        # Fallback to the last stream regardless of its filters (catch-all),
-        # unless it is capped/scheduled out — then the campaign default applies.
-        last = rows[-1]
-        if _stream_under_cap(connection, last, today) and _within_schedule(
-            last._mapping["schedule_json"], context
+    if traffic_log and forced:
+        traffic_log.info("Phase: forced streams")
+    for row in forced:
+        if _stream_passes_checks(
+            connection, row, context, today, traffic_log, check_filters=True,
         ):
-            eligible = [last]
-        else:
-            return StreamResolution(None, None, None, "action", action="404")
+            chosen_m = row._mapping
+            if traffic_log:
+                traffic_log.stream_accepted(chosen_m["id"], chosen_m["name"])
+            return _materialize(connection, row)
 
-    mode = eligible[0]._mapping["mode"] or "without_rotation"
-    if mode == "without_rotation" or len(eligible) == 1:
-        chosen = eligible[0]
-    else:
-        # weighted / ab: weighted random among eligible streams.
-        weights = []
-        for row in eligible:
-            targets = fetch_stream_targets(connection, row._mapping["id"])
-            if targets:
-                weights.append(sum(max(int(t["weight"]) or 1, 1) for t in targets))
-            else:
-                weights.append(1)
-        chosen = random.choices(eligible, weights=weights, k=1)[0]
+    if traffic_log and regular:
+        traffic_log.info("Phase: regular streams")
 
-    return _materialize(connection, chosen)
+    if binding and binding.stream_id:
+        bound_row = next((r for r in regular if r._mapping["id"] == binding.stream_id), None)
+        if bound_row is None:
+            bound_row = connection.execute(
+                select(streams).where(
+                    (streams.c.id == binding.stream_id)
+                    & (streams.c.campaign_id == campaign_id)
+                    & streams.c.is_active.is_(True)
+                ).limit(1)
+            ).first()
+        if bound_row and _stream_passes_checks(
+            connection, bound_row, context, today, traffic_log,
+            check_filters=False,
+        ):
+            chosen_m = bound_row._mapping
+            if traffic_log:
+                traffic_log.info(f"User binding: stream #{binding.stream_id}")
+                traffic_log.stream_accepted(chosen_m["id"], chosen_m["name"])
+            return _materialize(
+                connection, bound_row,
+                fixed_offer_id=binding.offer_id,
+                fixed_landing_id=binding.landing_id,
+            )
+        if traffic_log:
+            traffic_log.info("User binding expired or stream unavailable — re-resolving")
+
+    eligible = [
+        row for row in regular
+        if _stream_passes_checks(
+            connection, row, context, today, traffic_log, check_filters=True,
+        )
+    ]
+    if eligible:
+        chosen = _pick_eligible_stream(connection, eligible, traffic_log)
+        chosen_m = chosen._mapping
+        if traffic_log:
+            traffic_log.stream_accepted(chosen_m["id"], chosen_m["name"])
+        return _materialize(connection, chosen)
+
+    if traffic_log and default_streams:
+        traffic_log.info("Phase: default stream")
+    for row in default_streams:
+        if _stream_passes_checks(
+            connection, row, context, today, traffic_log, check_filters=False,
+        ):
+            chosen_m = row._mapping
+            if traffic_log:
+                traffic_log.stream_accepted(chosen_m["id"], chosen_m["name"])
+            return _materialize(connection, row)
+
+    if traffic_log:
+        traffic_log.info("No stream matched — campaign default action")
+    return StreamResolution(None, None, None, "action", action="404")
 
 
-def _materialize(connection: Connection, stream_row) -> StreamResolution:
+def _materialize(
+    connection: Connection,
+    stream_row,
+    *,
+    fixed_offer_id: int | None = None,
+    fixed_landing_id: int | None = None,
+) -> StreamResolution:
     """Resolve the concrete output target (offer/landing/group/action)."""
     m = stream_row._mapping
     output_type = m["output_type"] or "offer"
 
-    offer_id = m["offer_id"]
-    landing_id = m["landing_id"]
+    offer_id = fixed_offer_id if fixed_offer_id is not None else m["offer_id"]
+    landing_id = fixed_landing_id if fixed_landing_id is not None else m["landing_id"]
 
-    if output_type == "group" and m["group_id"]:
-        # Pick a landing/offer from the group by weight.
-        offer_id, landing_id = _pick_group_item(connection, m["group_id"], m["output_type"])
-    elif output_type in ("offer", "landing"):
-        targets = fetch_stream_targets(connection, m["id"])
-        if targets:
-            offer_id, landing_id = _pick_stream_target(targets)
+    if fixed_offer_id is None and fixed_landing_id is None:
+        if output_type == "group" and m["group_id"]:
+            offer_id, landing_id = _pick_group_item(connection, m["group_id"], m["output_type"])
+        elif output_type in ("offer", "landing"):
+            targets = fetch_stream_targets(connection, m["id"])
+            if targets:
+                offer_id, landing_id = _pick_stream_target(connection, targets)
+
+    offer_id = resolve_capped_offer(connection, offer_id)
 
     return StreamResolution(
         stream_id=m["id"],
@@ -198,10 +334,29 @@ def _materialize(connection: Connection, stream_row) -> StreamResolution:
     )
 
 
-def _pick_stream_target(targets: list[dict]) -> tuple[int | None, int | None]:
+def _pick_stream_target(
+    connection: Connection,
+    targets: list[dict],
+    *,
+    fixed_offer_id: int | None = None,
+    fixed_landing_id: int | None = None,
+) -> tuple[int | None, int | None]:
     """Weighted-random pick from cmp_stream_targets. Returns (offer_id, landing_id)."""
-    weights = [max(int(t["weight"]) or 1, 1) for t in targets]
-    chosen = random.choices(targets, weights=weights, k=1)[0]
+    if fixed_offer_id is not None:
+        return fixed_offer_id, None
+    if fixed_landing_id is not None:
+        return None, fixed_landing_id
+    eligible = filter_capped_targets(connection, targets)
+    if not eligible:
+        # filter_capped_targets() only ever drops offer targets (landing
+        # targets always pass through), so an empty result here means every
+        # offer target hit its daily cap with no usable alternative. Do not
+        # silently defeat the cap by falling back to a capped offer — the
+        # caller treats (None, None) as "no target" and applies the
+        # campaign's default_action instead.
+        return None, None
+    weights = [max(int(t["weight"]) or 1, 1) for t in eligible]
+    chosen = random.choices(eligible, weights=weights, k=1)[0]
     if chosen["target_type"] == "landing":
         return None, chosen["landing_id"]
     return chosen["offer_id"], None
@@ -221,7 +376,7 @@ def _pick_group_item(
     chosen = random.choices(rows, weights=weights, k=1)[0]._mapping
     if chosen["item_type"] == "landing":
         return None, chosen["landing_id"]
-    return chosen["offer_id"], None
+    return resolve_capped_offer(connection, chosen["offer_id"]), None
 
 
 def utcnow_date() -> date:

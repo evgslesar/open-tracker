@@ -78,6 +78,11 @@ def _make_campaign(
             stream_id=sid, position=0, field="country", op="in",
             value=json.dumps(["RU"]), is_negate=False,
         ))
+        conn.execute(streams.insert().values(
+            campaign_id=cid, name="Default", position=1, mode="without_rotation",
+            output_type="offer", offer_id=offer_id, redirect_type=redirect_type,
+            stream_type="default",
+        ))
     return cid, sid, offer_id
 
 
@@ -163,15 +168,39 @@ def test_daily_totals_incremented(app, conn):
     assert m["stream_id"] == sid
 
 
-def test_substitute_macros_helper():
-    from opentracker.core.clicks import substitute_macros
-    ctx = {"campaign_id": 7, "source": "push", "keyword": "kw1", "creative": "cr9"}
-    out = substitute_macros(
-        "https://x.com/?cid={click_id}&s={source}&k={keyword}&c={creative}&camp={campaign_id}",
-        "CLICK123", ctx,
-    )
-    assert "cid=CLICK123" in out
-    assert "s=push" in out
-    assert "k=kw1" in out
-    assert "c=cr9" in out
-    assert "camp=7" in out
+def test_sub_id_passthrough_in_offer_url(app, conn):
+    from fastapi.testclient import TestClient
+
+    def _setup(c):
+        m = c.engine._opentracker_metadata
+        for tname in (
+            "conversions", "clicks", "stats_clicks_daily", "stats_conversions_daily",
+            "visitors", "cmp_stream_filters", "cmp_stream_targets", "cmp_streams",
+            "cmp_campaigns", "cat_offers", "cat_affiliate_networks", "cat_traffic_sources",
+        ):
+            c.execute(m.tables[tname].delete())
+        net_id = c.execute(m.tables["cat_affiliate_networks"].insert().values(
+            name="Net", slug="net", offer_url_param="sub_id_1",
+        )).inserted_primary_key[0]
+        offer_id = c.execute(m.tables["cat_offers"].insert().values(
+            name="Off", affiliate_network_id=net_id,
+            url="https://offer.example.com/?sub5={sub_id_5}&cid={click_id}",
+            payout_minor=1000, currency="USD",
+        )).inserted_primary_key[0]
+        cid = c.execute(m.tables["cmp_campaigns"].insert().values(
+            name="SubTest", slug="subtest", is_active=True, default_action="404",
+        )).inserted_primary_key[0]
+        c.execute(m.tables["cmp_streams"].insert().values(
+            campaign_id=cid, name="S1", position=0, mode="without_rotation",
+            output_type="offer", offer_id=offer_id, stream_type="regular",
+        ))
+
+    _run(conn, _setup)
+    with TestClient(app) as client:
+        r = client.get(
+            "/click/subtest?sub_id_5=NETWORK_CLICK_99",
+            follow_redirects=False,
+            headers={"User-Agent": "Mozilla/5.0 Chrome/120"},
+        )
+    assert r.status_code == 302
+    assert "sub5=NETWORK_CLICK_99" in r.headers["location"]

@@ -117,6 +117,25 @@ def compile_translations() -> None:
     typer.echo(f"Done ({count} catalog(s)).")
 
 
+@app.command("check-health")
+def check_health() -> None:
+    """Check health of offers, landings, and streams; apply configured actions."""
+    from opentracker.core.health_monitor import check_all_health, health_summary
+
+    engine, _ = init_engine()
+    with transaction(engine) as conn:
+        results = check_all_health(conn)
+        summary = health_summary(results)
+    typer.echo(f"Checked {summary['total']}: {summary['ok']} OK, {summary['failed']} failed")
+    for item in summary["results"]:
+        if not item["ok"]:
+            action = f" → {item['action_taken']}" if item.get("action_taken") else ""
+            typer.echo(
+                f"  FAIL {item['entity_type']}#{item['entity_id']}: "
+                f"{item['detail']}{action}"
+            )
+
+
 @app.command("run")
 def run(host: str = "127.0.0.1", port: int = 8080, reload: bool = False) -> None:
     """Run the development server."""

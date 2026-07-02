@@ -6,9 +6,15 @@
 <div class="mb-4">
   <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
     <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Лендинг') }}</summary>
-    <form method="post" action="/landings/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <form method="post" action="/landings/new" enctype="multipart/form-data" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
       <input type="text" name="name" placeholder="{{ _('Название') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <input type="text" name="url" placeholder="{{ _('URL лендинга') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="landing_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <option value="redirect">{{ _('Redirect') }}</option>
+        <option value="preload">{{ _('Preload') }} ({{ _('прокси без редиректа') }})</option>
+        <option value="local">{{ _('Local') }} (ZIP)</option>
+      </select>
+      <input type="text" name="url" placeholder="{{ _('URL лендинга') }} (redirect/preload)" class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <input type="file" name="zip_file" accept=".zip" class="sm:col-span-2 text-sm text-slate-600">
       <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary"> {{ _('Активна') }}</label>
       <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
     </form>
@@ -20,20 +26,37 @@
   <table class="w-full text-sm">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
+      <th class="py-3 px-4 font-medium">{{ _('Тип') }}</th>
       <th class="py-3 px-4 font-medium">{{ _('URL лендинга') }}</th>
       <th class="py-3 px-4 font-medium text-center">{{ _('Статус') }}</th>
+      <th class="py-3 px-4 font-medium text-center">Health</th>
       <th class="py-3 px-4"></th>
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for l in landings %}
       <tr class="hover:bg-slate-50">
         <td class="py-3 px-4 font-medium text-slate-800">{{ l.name }}</td>
+        <td class="py-3 px-4 text-xs uppercase text-slate-500">{{ l.landing_type or 'redirect' }}</td>
         <td class="py-3 px-4 num text-slate-500 truncate max-w-xs">{{ l.url }}</td>
         <td class="py-3 px-4 text-center">
           {% if l.is_active %}<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">{{ _('Активна') }}</span>
           {% else %}<span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{{ _('Пауза') }}</span>{% endif %}
         </td>
-        <td class="py-3 px-4 text-right">
+        <td class="py-3 px-4 text-center text-xs">
+          {% if l.health_ok is none %}—
+          {% elif l.health_ok %}<span class="text-emerald-600">OK</span>
+          {% else %}<span class="text-red-500">FAIL</span>{% endif %}
+        </td>
+        <td class="py-3 px-4 text-right space-x-2">
+          {% if l.landing_type == 'local' or l.is_local %}
+          <form method="post" action="/landings/{{ l.id }}/upload" enctype="multipart/form-data" class="inline-flex items-center gap-1">
+            <input type="file" name="zip_file" accept=".zip" class="text-xs w-24">
+            <button class="text-primary text-xs">ZIP</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/landings/{{ l.id }}/health-check" class="inline">
+            <button class="text-primary hover:text-primary-dark text-xs">Ping</button>
+          </form>
           <form method="post" action="/landings/{{ l.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>

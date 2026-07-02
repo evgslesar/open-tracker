@@ -154,6 +154,8 @@ def campaign_create(user: ApiUser, request: Request, body: dict):
     if not all(body.get(k) for k in required):
         raise HTTPException(HTTP_422_UNPROCESSABLE_ENTITY, "name required")
     with transaction(request.app.state.engine) as conn:
+        from opentracker.core.click_api import new_click_api_token
+
         campaigns = _table(conn, "cmp_campaigns")
         slug = unique_slug(conn, body.get("slug") or body["name"])
         result = conn.execute(campaigns.insert().values(
@@ -163,6 +165,8 @@ def campaign_create(user: ApiUser, request: Request, body: dict):
             default_action=body.get("default_action", "404"),
             uniqueness_mode=body.get("uniqueness_mode", "cookie"),
             cookie_ttl_hours=body.get("cookie_ttl_hours", 24),
+            binding_enabled=body.get("binding_enabled", False),
+            click_api_token=new_click_api_token(),
             is_active=body.get("is_active", True),
             notes=body.get("notes"),
             trafficback_url=body.get("trafficback_url"),
@@ -185,7 +189,7 @@ def campaign_update(user: ApiUser, request: Request, campaign_id: int, body: dic
             raise HTTPException(HTTP_404_NOT_FOUND, "campaign not found")
         values = {}
         for k in ("name", "traffic_source_id", "domain_id", "default_action",
-                  "uniqueness_mode", "cookie_ttl_hours", "is_active", "notes",
+                  "uniqueness_mode", "cookie_ttl_hours", "binding_enabled", "is_active", "notes",
                   "trafficback_url"):
             if k in body:
                 values[k] = body[k]
@@ -251,6 +255,7 @@ def stream_create(user: ApiUser, request: Request, campaign_id: int, body: dict)
         ).scalar() or -1
         result = conn.execute(streams.insert().values(
             campaign_id=campaign_id, name=body["name"], position=max_pos + 1,
+            stream_type=body.get("stream_type", "regular"),
             mode=body.get("mode", "without_rotation"),
             output_type=body.get("output_type", "offer"),
             offer_id=body.get("offer_id"), landing_id=body.get("landing_id"),
@@ -258,6 +263,75 @@ def stream_create(user: ApiUser, request: Request, campaign_id: int, body: dict)
             is_active=body.get("is_active", True),
         ))
         return _one(conn, "cmp_streams", result.inserted_primary_key[0])
+
+
+@router.get("/campaigns/{campaign_id}/simulate")
+def campaign_simulate(
+    user: ApiUser, request: Request, campaign_id: int,
+    log: bool = Query(True),
+):
+    """Dry-run click ingest for a campaign — no click/stats writes."""
+    from opentracker.core.ingest import SyncIngestor
+    from opentracker.core.traffic_log import TrafficLog
+
+    engine = request.app.state.engine
+    raw_params = {k: v for k, v in request.query_params.items()}
+    for key in ("log", "campaign_id"):
+        raw_params.pop(key, None)
+    overrides: dict = {}
+    country_param = raw_params.pop("country", None)
+    if country_param:
+        overrides["country"] = country_param.strip().upper()
+    with transaction(engine) as conn:
+        campaigns = _table(conn, "cmp_campaigns")
+        campaign = conn.execute(
+            select(campaigns).where(campaigns.c.id == campaign_id).limit(1)
+        ).first()
+        if campaign is None:
+            raise HTTPException(HTTP_404_NOT_FOUND, "campaign not found")
+        slug = campaign._mapping["slug"]
+        traffic_log = TrafficLog() if log else None
+        client_ip = (
+            request.headers.get("x-forwarded-for")
+            or (request.client.host if request.client else None)
+        )
+        result = SyncIngestor().handle(
+            conn,
+            campaign_slug=slug,
+            params=raw_params,
+            ip=client_ip,
+            user_agent=request.headers.get("user-agent"),
+            accept_language=request.headers.get("accept-language"),
+            referer=request.headers.get("referer"),
+            dry_run=True,
+            traffic_log=traffic_log,
+            persist_traffic_log=True,
+            context_overrides=overrides or None,
+        )
+    return {
+        "status": result.status,
+        "target_url": result.target_url,
+        "campaign_id": result.campaign_id,
+        "stream_id": result.stream_id,
+        "offer_id": result.offer_id,
+        "landing_id": result.landing_id,
+        "is_bot": result.is_bot,
+        "dry_run": True,
+        "log": result.traffic_log or [],
+    }
+
+
+@router.get("/campaigns/{campaign_id}/traffic-logs")
+def campaign_traffic_logs(
+    user: ApiUser, request: Request, campaign_id: int,
+    limit: int = Query(50, le=200),
+):
+    from opentracker.core.traffic_log import list_traffic_logs
+
+    with transaction(request.app.state.engine) as conn:
+        if _one(conn, "cmp_campaigns", campaign_id) is None:
+            raise HTTPException(HTTP_404_NOT_FOUND, "campaign not found")
+        return {"items": list_traffic_logs(conn, campaign_id, limit=limit)}
 
 
 # ---- Offers ----
@@ -294,6 +368,10 @@ def offer_create(user: ApiUser, request: Request, body: dict):
             countries=body.get("countries"),
             is_active=body.get("is_active", True),
             notes=body.get("notes"),
+            cap_daily=body.get("cap_daily"),
+            cap_timezone=body.get("cap_timezone", "UTC"),
+            alternative_offer_id=body.get("alternative_offer_id"),
+            allow_upsells=body.get("allow_upsells", False),
         ))
         return _one(conn, "cat_offers", result.inserted_primary_key[0])
 
@@ -363,12 +441,39 @@ def report_stats(
     user: ApiUser, request: Request,
     campaign_id: int = Query(None), group_by: str = Query("date"),
     date_from: str = Query(None), date_to: str = Query(None),
+    date_mode: str = Query("conversion"),
 ):
     from opentracker.core.stats import build_chart_payload
 
     with transaction(request.app.state.engine) as conn:
         return build_chart_payload(
-            conn, campaign_id=campaign_id, date_from=date_from, date_to=date_to, group_by=group_by,
+            conn,
+            campaign_id=campaign_id,
+            date_from=date_from,
+            date_to=date_to,
+            group_by=group_by,
+            date_mode=date_mode,
+        )
+
+
+@router.get("/reports/drilldown")
+def report_drilldown(
+    user: ApiUser, request: Request,
+    campaign_id: int = Query(None),
+    date_from: str = Query(None), date_to: str = Query(None),
+    date_mode: str = Query("conversion"),
+    levels: str = Query("campaign,stream,offer"),
+):
+    from opentracker.core.stats import build_drilldown_payload
+
+    with transaction(request.app.state.engine) as conn:
+        return build_drilldown_payload(
+            conn,
+            levels=levels,
+            campaign_id=campaign_id,
+            date_from=date_from,
+            date_to=date_to,
+            date_mode=date_mode,
         )
 
 

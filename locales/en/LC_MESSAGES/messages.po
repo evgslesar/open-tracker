@@ -305,3 +305,45 @@ msgstr "Landing URL"
 
 msgid "API-ключ"
 msgstr "API key"
+
+msgid "Traffic log"
+msgstr "Traffic log"
+
+msgid "Симуляция прохождения потоков без записи клика. Публичный URL:"
+msgstr "Stream routing simulation without recording a click. Public URL:"
+
+msgid "Симулировать"
+msgstr "Simulate"
+
+msgid "Записей пока нет — запустите симуляцию."
+msgstr "No entries yet — run a simulation."
+
+msgid "Тип потока"
+msgstr "Stream type"
+
+msgid "проверяется первым, перехватывает трафик до regular"
+msgstr "checked first, intercepts traffic before regular streams"
+
+msgid "обычная ротация с фильтрами"
+msgstr "normal rotation with filters"
+
+msgid "catch-all без фильтров, когда regular не подошёл"
+msgstr "catch-all without filters when no regular stream matched"
+
+msgid "Журнал конверсий"
+msgstr "Conversion log"
+
+msgid "Уникальные"
+msgstr "Unique"
+
+msgid "Дата от"
+msgstr "Date from"
+
+msgid "Дата до"
+msgstr "Date to"
+
+msgid "Всего"
+msgstr "Total"
+
+msgid "Страница"
+msgstr "Page"

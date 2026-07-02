@@ -51,6 +51,12 @@
         <input type="text" name="api_key" x-model="form.api_key"
                placeholder="{{ _('API-ключ') }} (для cost import)"
                class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="outgoing_postback_url"
+               placeholder="Outgoing S2S URL (?click={external_id}&payout={revenue})"
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+        <input type="text" name="external_id_param" value="external_id"
+               placeholder="external_id param"
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
         <p class="sm:col-span-2 text-xs text-slate-400" x-show="form.cost_sync_json" x-cloak>
           Cost sync: <span class="num" x-text="form.cost_sync_json"></span>
         </p>
@@ -92,7 +98,8 @@
           {% if s.cost_sync_json %}<span class="text-emerald-600">api</span>
           {% else %}<span class="text-slate-400">manual</span>{% endif %}
         </td>
-        <td class="py-3 px-4 text-right">
+        <td class="py-3 px-4 text-right space-x-2">
+          <a href="/sources/{{ s.id }}" class="text-primary hover:underline text-xs">{{ _('Редактировать') }}</a>
           <form method="post" action="/sources/{{ s.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>

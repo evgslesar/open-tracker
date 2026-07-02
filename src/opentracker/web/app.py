@@ -224,10 +224,28 @@ def _client_ip(request: Request) -> str | None:
 
 
 def _register_click_routes(app: FastAPI) -> None:
+    _RESERVED_CLICK_PARAMS = frozenset({"log", "dry_run"})
+
+    def _ingest_result_payload(result) -> dict:
+        return {
+            "status": result.status,
+            "target_url": result.target_url,
+            "click_id": result.click_id,
+            "campaign_id": result.campaign_id,
+            "stream_id": result.stream_id,
+            "offer_id": result.offer_id,
+            "landing_id": result.landing_id,
+            "is_bot": result.is_bot,
+            "redirect_type": result.redirect_type,
+            "dry_run": result.dry_run,
+            "log": result.traffic_log or [],
+        }
+
     @app.get("/click/{campaign_slug}")
     def click(request: Request, campaign_slug: str):
         from opentracker.core.ingest import SyncIngestor
         from opentracker.core.ratelimit import is_limited
+        from opentracker.core.traffic_log import TrafficLog
 
         # Flood protection: 600 clicks/min per IP. A high ceiling so legitimate
         # traffic behind a NAT/CDN isn't choked, but a runaway bot loop is.
@@ -236,8 +254,18 @@ def _register_click_routes(app: FastAPI) -> None:
             return JSONResponse({"error": "rate_limited"}, status_code=429)
 
         engine = request.app.state.engine
-        params = {k: v for k, v in request.query_params.items()}
+        raw_params = {k: v for k, v in request.query_params.items()}
+        want_log = raw_params.get("log", "").lower() in ("1", "true", "yes")
+        dry_run = raw_params.get("dry_run", "").lower() in ("1", "true", "yes")
+        params = {
+            k: v for k, v in raw_params.items() if k not in _RESERVED_CLICK_PARAMS
+        }
+        context_overrides: dict = {}
+        country_param = params.pop("country", None)
+        if country_param:
+            context_overrides["country"] = country_param.strip().upper()
         cookie_hash = request.cookies.get("ot_visitor") or None
+        traffic_log = TrafficLog() if (want_log or dry_run) else None
         with transaction(engine) as conn:
             result = SyncIngestor().handle(
                 conn,
@@ -248,13 +276,98 @@ def _register_click_routes(app: FastAPI) -> None:
                 accept_language=request.headers.get("accept-language"),
                 referer=request.headers.get("referer"),
                 cookie_hash=cookie_hash,
+                dry_run=dry_run,
+                traffic_log=traffic_log,
+                persist_traffic_log=want_log or dry_run,
+                context_overrides=context_overrides or None,
             )
+
+        if dry_run or want_log or _wants_json_response(request):
+            return JSONResponse(_ingest_result_payload(result))
 
         # Set a first-party visitor cookie so uniqueness (cookie mode) works.
         response = _click_response(result)
         if result.click_id and not cookie_hash:
             response.set_cookie(
                 "ot_visitor", result.click_id, max_age=60 * 60 * 24 * 30, httponly=True
+            )
+        return response
+
+    _RESERVED_CLICK_API_PARAMS = frozenset({
+        "token", "info", "log", "dry_run", "force_redirect_offer", "uniqueness_cookie",
+    })
+
+    @app.get("/click_api/v3")
+    def click_api_v3(request: Request):
+        from opentracker.core.click_api import build_v3_payload, lookup_campaign_by_token
+        from opentracker.core.ingest import SyncIngestor
+        from opentracker.core.ratelimit import is_limited
+        from opentracker.core.traffic_log import TrafficLog
+
+        ip = _client_ip(request)
+        if ip and is_limited("click", ip, max_hits=600, window_seconds=60):
+            return JSONResponse({"error": "rate_limited"}, status_code=429)
+
+        raw_params = {k: v for k, v in request.query_params.items()}
+        token = raw_params.get("token", "").strip()
+        if not token:
+            return JSONResponse({"error": "token_required"}, status_code=400)
+
+        want_info = raw_params.get("info", "1").lower() not in ("0", "false", "no")
+        want_log = raw_params.get("log", "").lower() in ("1", "true", "yes")
+        dry_run = raw_params.get("dry_run", "").lower() in ("1", "true", "yes")
+        force_redirect = raw_params.get("force_redirect_offer", "").lower() in (
+            "1", "true", "yes",
+        )
+        params = {
+            k: v for k, v in raw_params.items() if k not in _RESERVED_CLICK_API_PARAMS
+        }
+        context_overrides: dict = {}
+        country_param = params.pop("country", None)
+        if country_param:
+            context_overrides["country"] = country_param.strip().upper()
+
+        cookie_hash = (
+            request.cookies.get("ot_visitor")
+            or raw_params.get("uniqueness_cookie")
+            or None
+        )
+        traffic_log = TrafficLog() if (want_log or dry_run) else None
+        engine = request.app.state.engine
+        with transaction(engine) as conn:
+            campaign = lookup_campaign_by_token(conn, token)
+            if campaign is None:
+                return JSONResponse({"error": "campaign_not_found"}, status_code=404)
+            campaign_m = campaign._mapping
+            result = SyncIngestor().handle(
+                conn,
+                campaign_slug=campaign_m["slug"],
+                params=params,
+                ip=ip,
+                user_agent=request.headers.get("user-agent"),
+                accept_language=request.headers.get("accept-language"),
+                referer=request.headers.get("referer"),
+                cookie_hash=cookie_hash,
+                dry_run=dry_run,
+                traffic_log=traffic_log,
+                persist_traffic_log=want_log or dry_run,
+                context_overrides=context_overrides or None,
+                click_api_token=token,
+            )
+            payload = build_v3_payload(
+                result,
+                campaign_m,
+                include_info=want_info,
+                include_log=want_log,
+                force_redirect_offer=force_redirect,
+                existing_cookie=cookie_hash,
+            )
+
+        response = JSONResponse(payload)
+        if result.click_id and not cookie_hash:
+            ttl = int(campaign_m.get("cookie_ttl_hours") or 24)
+            response.set_cookie(
+                "ot_visitor", result.click_id, max_age=60 * 60 * ttl, httponly=True,
             )
         return response
 
@@ -403,6 +516,36 @@ def _register_lp_routes(app: FastAPI) -> None:
             return JSONResponse({"error": "campaign_not_found"}, status_code=404)
         return JSONResponse({"click_id": click_id}, status_code=201)
 
+    @app.get("/lp/serve")
+    def lp_serve(click_id: str):
+        """Serve preload/local landing HTML for a click (no external redirect)."""
+        from opentracker.core.landing_serve import serve_landing
+
+        engine = request_app_engine(app)
+        with transaction(engine) as conn:
+            result = serve_landing(conn, click_id=click_id)
+        if result.status == "click_not_found":
+            return HTMLResponse("Click not found", status_code=404)
+        if result.status != "ok":
+            return HTMLResponse(result.detail or result.status, status_code=502)
+        return Response(
+            content=result.body,
+            media_type=result.content_type,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/lp/static/{landing_id}/{path:path}")
+    def lp_static(landing_id: int, path: str):
+        """Static assets for local landings (CSS/JS/images), shared across visitors."""
+        from opentracker.core.landing_serve import serve_local_asset
+
+        engine = request_app_engine(app)
+        with transaction(engine) as conn:
+            result = serve_local_asset(conn, landing_id=landing_id, asset_path=path)
+        if result.status != "ok":
+            return HTMLResponse(result.detail or "not found", status_code=404)
+        return Response(content=result.body, media_type=result.content_type)
+
 
 def request_app_engine(app: FastAPI):
     """Indirection so the nested route closures resolve `app` at call time."""
@@ -439,9 +582,11 @@ def _register_stats_routes(app: FastAPI) -> None:
         date_from: str | None = None,
         date_to: str | None = None,
         group_by: str = "date",
+        date_mode: str = "conversion",
+        drilldown: str | None = None,
     ):
         engine = request.app.state.engine
-        from opentracker.core.stats import build_chart_payload
+        from opentracker.core.stats import build_chart_payload, build_drilldown_payload
 
         with transaction(engine) as conn:
             chart_data = build_chart_payload(
@@ -450,18 +595,32 @@ def _register_stats_routes(app: FastAPI) -> None:
                 date_from=date_from,
                 date_to=date_to,
                 group_by=group_by,
+                date_mode=date_mode,
             )
+            drilldown_data = None
+            if drilldown:
+                drilldown_data = build_drilldown_payload(
+                    conn,
+                    levels=drilldown,
+                    campaign_id=campaign_id,
+                    date_from=date_from,
+                    date_to=date_to,
+                    date_mode=date_mode,
+                )
         return _render(
             request,
             "stats.html",
             context=context,
             extra={
                 "chart_data": chart_data,
+                "drilldown_data": drilldown_data,
                 "filters": {
                     "campaign_id": campaign_id,
                     "date_from": date_from or "",
                     "date_to": date_to or "",
                     "group_by": group_by,
+                    "date_mode": date_mode,
+                    "drilldown": drilldown or "",
                 },
             },
         )
@@ -474,6 +633,7 @@ def _register_stats_routes(app: FastAPI) -> None:
         date_from: str | None = None,
         date_to: str | None = None,
         group_by: str = "date",
+        date_mode: str = "conversion",
     ):
         from fastapi.responses import Response
 
@@ -487,6 +647,7 @@ def _register_stats_routes(app: FastAPI) -> None:
                 date_from=date_from,
                 date_to=date_to,
                 group_by=group_by,
+                date_mode=date_mode,
             )
         return Response(
             content=data,
@@ -502,6 +663,7 @@ def _register_stats_routes(app: FastAPI) -> None:
         date_from: str | None = None,
         date_to: str | None = None,
         group_by: str = "date",
+        date_mode: str = "conversion",
     ):
         engine = request.app.state.engine
         from opentracker.core.stats import build_chart_payload
@@ -514,6 +676,32 @@ def _register_stats_routes(app: FastAPI) -> None:
                     date_from=date_from,
                     date_to=date_to,
                     group_by=group_by,
+                    date_mode=date_mode,
+                )
+            )
+
+    @app.get("/api/stats/drilldown")
+    def stats_drilldown_json(
+        request: Request,
+        context: CurrentContext,
+        campaign_id: int | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        date_mode: str = "conversion",
+        levels: str = "campaign,stream,offer",
+    ):
+        engine = request.app.state.engine
+        from opentracker.core.stats import build_drilldown_payload
+
+        with transaction(engine) as conn:
+            return JSONResponse(
+                build_drilldown_payload(
+                    conn,
+                    levels=levels,
+                    campaign_id=campaign_id,
+                    date_from=date_from,
+                    date_to=date_to,
+                    date_mode=date_mode,
                 )
             )
 

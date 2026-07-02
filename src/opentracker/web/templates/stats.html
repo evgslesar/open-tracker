@@ -2,9 +2,35 @@
 {% block title %}{{ _('Статистика') }} · {{ _('Open Tracker') }}{% endblock %}
 {% block page_title %}{{ _('Статистика') }}{% endblock %}
 
+{% macro stats_cells(r) %}
+<td class="py-2 text-right num">{{ r.clicks }}</td>
+<td class="py-2 text-right num">{{ r.unique_clicks }}</td>
+<td class="py-2 text-right num">{{ r.conversions }}</td>
+<td class="py-2 text-right num">{{ '%.2f'|format(r.cr) }}%</td>
+<td class="py-2 text-right num">{{ r.epc|money }}</td>
+<td class="py-2 text-right num {{ 'text-emerald-600' if r.roi >= 0 else 'text-red-600' }}">{{ '%.1f'|format(r.roi) }}%</td>
+{% endmacro %}
+
+{% macro drill_rows(rows, depth=0) %}
+{% for r in rows %}
+<tr class="hover:bg-slate-50">
+  <td class="py-2" style="padding-left: {{ (depth * 1.25) + 0.5 }}rem">
+    {% if r.children %}
+    <span class="text-slate-400 text-xs mr-1">▸</span>
+    {% endif %}
+    <span class="text-slate-800">{{ r.label }}</span>
+    <span class="text-xs text-slate-400 ml-1">({{ r.level }})</span>
+  </td>
+  {{ stats_cells(r) }}
+</tr>
+{% if r.children %}
+  {{ drill_rows(r.children, depth + 1) }}
+{% endif %}
+{% endfor %}
+{% endmacro %}
+
 {% block content %}
-{# Filters #}
-<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 flex flex-wrap items-end gap-3 text-sm">
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 flex flex-wrap items-end gap-3 text-sm">
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('С') }}</label>
     <input type="date" name="date_from" value="{{ filters.date_from }}"
@@ -14,6 +40,13 @@
     <label class="block text-xs text-slate-500 mb-1">{{ _('По') }}</label>
     <input type="date" name="date_to" value="{{ filters.date_to }}"
            class="rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Дата конверсий') }}</label>
+    <select name="date_mode" class="rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="conversion" {{ 'selected' if filters.date_mode != 'click' }}>{{ _('Postback (conversion log)') }}</option>
+      <option value="click" {{ 'selected' if filters.date_mode == 'click' }}>{{ _('Дата клика') }}</option>
+    </select>
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Группировка') }}</label>
@@ -35,15 +68,28 @@
       {% endfor %}
     </select>
   </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">Drill-down</label>
+    <select name="drilldown" class="rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="" {{ 'selected' if not filters.drilldown }}>—</option>
+      <option value="campaign,stream,offer" {{ 'selected' if filters.drilldown == 'campaign,stream,offer' }}>
+        campaign → stream → offer
+      </option>
+    </select>
+  </div>
   <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
-  <a href="/stats/export.xlsx?date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&group_by={{ filters.group_by }}"
+  <a href="/stats/export.xlsx?date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&group_by={{ filters.group_by }}&date_mode={{ filters.date_mode }}"
      class="text-primary hover:underline px-2 py-1.5">XLSX</a>
   <a href="/stats" class="text-slate-500 hover:text-slate-700 px-2 py-1.5">{{ _('Сбросить') }}</a>
 </form>
 
-{# KPI cards #}
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6" id="kpiCards"
-     x-data="statsPage()">
+{% if chart_data.date_mode_note %}
+<div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm px-4 py-3">
+  {{ chart_data.date_mode_note }}
+</div>
+{% endif %}
+
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6" id="kpiCards" x-data="statsPage()">
   <template x-for="kpi in kpis" :key="kpi.label">
     <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
       <div class="text-sm text-slate-500" x-text="kpi.label"></div>
@@ -52,7 +98,6 @@
   </template>
 </div>
 
-{# Charts grid #}
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
   <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
     <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Динамика') }}</h2>
@@ -64,20 +109,27 @@
   </div>
 </div>
 
-{# Detail table (data-driven, mirrors open-erp reports/generic.html) #}
 <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
   <div class="flex items-center justify-between mb-4">
-    <h2 class="text-sm font-semibold text-slate-700">{{ _('Детализация') }}</h2>
+    <h2 class="text-sm font-semibold text-slate-700">
+      {% if drilldown_data %}{{ _('Drill-down') }} ({{ drilldown_data.levels | join(' → ') }})
+      {% else %}{{ _('Детализация') }}{% endif %}
+    </h2>
     <div class="flex gap-2 text-xs">
       <a href="/api/stats/activity-data?{{ request.url.query }}" class="text-primary hover:underline">JSON</a>
+      {% if drilldown_data %}
+      <a href="/api/stats/drilldown?{{ request.url.query }}" class="text-primary hover:underline">Drill JSON</a>
+      {% endif %}
     </div>
   </div>
-  {% if chart_data.rows %}
+
+  {% set table_rows = drilldown_data.rows if drilldown_data else chart_data.rows %}
+  {% if table_rows %}
   <div class="overflow-x-auto">
     <table class="w-full text-sm">
       <thead>
         <tr class="text-left text-slate-500 border-b border-surface-border">
-          <th class="py-2 font-medium">{{ chart_data.row_label or _('Группа') }}</th>
+          <th class="py-2 font-medium">{{ chart_data.row_label if not drilldown_data else _('Группа') }}</th>
           <th class="py-2 font-medium text-right">{{ _('Клики') }}</th>
           <th class="py-2 font-medium text-right">{{ _('Уник.') }}</th>
           <th class="py-2 font-medium text-right">{{ _('Конв.') }}</th>
@@ -87,17 +139,16 @@
         </tr>
       </thead>
       <tbody class="divide-y divide-surface-border">
-        {% for r in chart_data.rows %}
-        <tr>
-          <td class="py-2">{{ r.label }}</td>
-          <td class="py-2 text-right num">{{ r.clicks }}</td>
-          <td class="py-2 text-right num">{{ r.unique_clicks }}</td>
-          <td class="py-2 text-right num">{{ r.conversions }}</td>
-          <td class="py-2 text-right num">{{ '%.2f'|format(r.cr) }}%</td>
-          <td class="py-2 text-right num">{{ r.epc|money }}</td>
-          <td class="py-2 text-right num {{ 'text-emerald-600' if r.roi >= 0 else 'text-red-600' }}">{{ '%.1f'|format(r.roi) }}%</td>
-        </tr>
-        {% endfor %}
+        {% if drilldown_data %}
+          {{ drill_rows(drilldown_data.rows) }}
+        {% else %}
+          {% for r in chart_data.rows %}
+          <tr class="hover:bg-slate-50">
+            <td class="py-2">{{ r.label }}</td>
+            {{ stats_cells(r) }}
+          </tr>
+          {% endfor %}
+        {% endif %}
       </tbody>
     </table>
   </div>
@@ -113,9 +164,7 @@
 const chartData = {{ chart_data|tojson }};
 
 function statsPage() {
-  return {
-    kpis: chartData.kpis || [],
-  };
+  return { kpis: chartData.kpis || [] };
 }
 
 const PALETTE = ['#3B82F6','#10B981','#F59E0B','#8B5CF6','#EC4899','#EF4444','#14B8A6','#F97316'];

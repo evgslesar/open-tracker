@@ -8,8 +8,8 @@ from typing import Any
 # The filter engine — the heart of the tracker.
 #
 # A stream carries a list of conditions (one row per condition in
-# cmp_stream_filters). Conditions within a stream are AND-ed: the stream
-# matches the click only if EVERY condition passes. Each condition is:
+# cmp_stream_filters). By default conditions are AND-ed; set filter_logic=or
+# on the stream to match when ANY condition passes. Each condition is:
 #
 #   {"field": "country", "op": "in", "value": ["RU", "US"], "is_negate": False}
 #
@@ -124,6 +124,70 @@ def _op_ip_in(actual: Any, expected: Any) -> bool:
     return any(addr in net for net in networks)
 
 
+def _op_is_empty(actual: Any, expected: Any) -> bool:
+    """True when the field value is missing or blank (Keitaro @empty)."""
+    del expected
+    if actual is None:
+        return True
+    if isinstance(actual, str):
+        return actual.strip() == ""
+    if isinstance(actual, (list, dict, tuple, set)):
+        return len(actual) == 0
+    return False
+
+
+_UNIQUENESS_SCOPES = frozenset({"campaign", "stream", "global"})
+
+
+def _want_is_unique(token: Any) -> bool:
+    t = str(token).strip().lower()
+    if t in ("non_unique", "non-unique", "repeat", "false", "0", "no"):
+        return False
+    return True
+
+
+def _parse_uniqueness_value(expected: Any) -> tuple[str, bool]:
+    """Parse expected into (scope, want_unique)."""
+    if isinstance(expected, dict):
+        scope = str(expected.get("scope", "campaign")).lower()
+        want_raw = expected.get("want", expected.get("state", "unique"))
+        return scope, _want_is_unique(want_raw)
+    s = str(expected).strip().lower()
+    if ":" in s:
+        left, right = s.split(":", 1)
+        left, right = left.strip(), right.strip()
+        if right in _UNIQUENESS_SCOPES:
+            return right, _want_is_unique(left)
+        if left in _UNIQUENESS_SCOPES:
+            return left, _want_is_unique(right)
+        return right, _want_is_unique(left)
+    if s in _UNIQUENESS_SCOPES:
+        return s, True
+    return "campaign", _want_is_unique(s)
+
+
+def _evaluate_uniqueness(
+    field: str, op_name: str, expected: Any, context: dict
+) -> bool:
+    if field.startswith("uniqueness_"):
+        scope = field[len("uniqueness_") :]
+        actual = context.get(f"uniqueness_{scope}")
+        if actual is None:
+            return False
+        want_unique = _want_is_unique(expected)
+        if op_name == "ne":
+            return actual != want_unique
+        return actual == want_unique
+
+    scope, want_unique = _parse_uniqueness_value(expected)
+    actual = context.get(f"uniqueness_{scope}")
+    if actual is None:
+        return False
+    if op_name == "ne":
+        return actual != want_unique
+    return actual == want_unique
+
+
 def _normalize_networks(expected: Any) -> list[ipaddress._BaseNetwork]:
     items = expected if isinstance(expected, list) else [expected]
     nets: list[ipaddress._BaseNetwork] = []
@@ -151,6 +215,9 @@ OPERATORS = {
     "version_min": _op_version_min,
     "version_max": _op_version_max,
     "ip_in": _op_ip_in,
+    "is_empty": _op_is_empty,
+    "empty": _op_is_empty,
+    "@empty": _op_is_empty,
 }
 
 
@@ -176,6 +243,12 @@ def evaluate_condition(condition: dict, context: dict) -> bool:
     if isinstance(expected, str):
         expected = _maybe_load_json(expected)
 
+    if field == "uniqueness" or (
+        isinstance(field, str) and field.startswith("uniqueness_")
+    ):
+        result = _evaluate_uniqueness(field, op_name, expected, context)
+        return (not result) if is_negate else result
+
     result = op_fn(actual, expected)
     return (not result) if is_negate else result
 
@@ -198,6 +271,47 @@ def evaluate(conditions: list[dict], context: dict) -> bool:
     return all(evaluate_condition(c, context) for c in conditions)
 
 
+def first_failed_condition(conditions: list[dict], context: dict) -> dict | None:
+    """Return the first condition that fails, or None if all pass."""
+    for condition in conditions:
+        if not evaluate_condition(condition, context):
+            return condition
+    return None
+
+
+def format_failed_condition(condition: dict) -> str:
+    """Human-readable label for a failed filter (for traffic log)."""
+    field = condition.get("field", "?")
+    op = condition.get("op", "eq")
+    if condition.get("is_negate"):
+        return f'filter "{field}" (not {op})'
+    return f'filter "{field}" ({op})'
+
+
 def evaluate_any(conditions: list[dict], context: dict) -> bool:
     """OR semantics — any condition passing makes the group match."""
     return any(evaluate_condition(c, context) for c in conditions)
+
+
+def evaluate_stream_filters(
+    conditions: list[dict], context: dict, logic: str = "and"
+) -> bool:
+    """Evaluate stream filters with AND (default) or OR logic."""
+    if not conditions:
+        return True
+    if (logic or "and").lower() == "or":
+        return evaluate_any(conditions, context)
+    return evaluate(conditions, context)
+
+
+def first_failed_stream_filter(
+    conditions: list[dict], context: dict, logic: str = "and"
+) -> dict | None:
+    """Return a failed condition for traffic log, or None when filters pass."""
+    if not conditions:
+        return None
+    if (logic or "and").lower() == "or":
+        if evaluate_any(conditions, context):
+            return None
+        return conditions[0]
+    return first_failed_condition(conditions, context)

@@ -65,5 +65,5 @@ def notify_conversion(
     }
     try:
         httpx.post(url, json=payload, timeout=10)
-    except httpx.HTTPError as exc:
+    except Exception as exc:  # noqa: BLE001 - best-effort notification, never crash the caller
         logger.warning("conversion webhook failed: %s", exc)

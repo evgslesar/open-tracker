@@ -151,3 +151,65 @@ def test_value_decoded_from_json_string():
 def test_unknown_operator_fails_safe():
     cond = {"field": "country", "op": "bogus", "value": "RU"}
     assert filters.evaluate_condition(cond, {"country": "RU"}) is False
+
+
+@pytest.mark.parametrize(
+    "actual, expected_pass",
+    [
+        (None, True),
+        ("", True),
+        ("  ", True),
+        ([], True),
+        ({}, True),
+        ("RU", False),
+        (0, False),
+    ],
+)
+def test_is_empty_operator(actual, expected_pass):
+    cond = {"field": "source", "op": "is_empty", "value": ""}
+    assert filters.evaluate_condition(cond, {"source": actual}) is expected_pass
+
+
+def test_is_empty_aliases():
+    for op in ("empty", "@empty"):
+        cond = {"field": "keyword", "op": op, "value": ""}
+        assert filters.evaluate_condition(cond, {"keyword": None}) is True
+        assert filters.evaluate_condition(cond, {"keyword": "x"}) is False
+
+
+def test_uniqueness_field_campaign_scope():
+    cond = {"field": "uniqueness", "op": "eq", "value": "unique:campaign"}
+    assert filters.evaluate_condition(cond, {"uniqueness_campaign": True}) is True
+    assert filters.evaluate_condition(cond, {"uniqueness_campaign": False}) is False
+
+
+def test_uniqueness_field_non_unique_stream():
+    cond = {"field": "uniqueness", "op": "eq", "value": "non_unique:stream"}
+    assert filters.evaluate_condition(cond, {"uniqueness_stream": False}) is True
+    assert filters.evaluate_condition(cond, {"uniqueness_stream": True}) is False
+
+
+def test_uniqueness_named_field_eq_true():
+    cond = {"field": "uniqueness_global", "op": "eq", "value": "true"}
+    assert filters.evaluate_condition(cond, {"uniqueness_global": True}) is True
+    assert filters.evaluate_condition(cond, {"uniqueness_global": False}) is False
+
+
+def test_evaluate_stream_filters_or_logic():
+    conds = [
+        {"field": "source", "op": "eq", "value": "facebook"},
+        {"field": "source", "op": "eq", "value": "instagram"},
+    ]
+    assert filters.evaluate_stream_filters(conds, {"source": "instagram"}, "or") is True
+    assert filters.evaluate_stream_filters(conds, {"source": "twitter"}, "or") is False
+    assert filters.evaluate_stream_filters(conds, {"source": "instagram"}, "and") is False
+
+
+def test_first_failed_stream_filter_or():
+    conds = [
+        {"field": "source", "op": "eq", "value": "facebook"},
+        {"field": "source", "op": "eq", "value": "instagram"},
+    ]
+    assert filters.first_failed_stream_filter(conds, {"source": "instagram"}, "or") is None
+    failed = filters.first_failed_stream_filter(conds, {"source": "twitter"}, "or")
+    assert failed is conds[0]
