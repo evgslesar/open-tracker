@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Партнёрские сети') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Партнёрские сети') }}{% endblock %}
+
+{% block content %}
+<script type="application/json" id="network-presets-data">{{ preset_items | tojson }}</script>
+<div x-data="{
+  presets: [],
+  form: { name: '', offer_url_param: 'sub_id_1', postback_template: '' },
+  init() {
+    this.presets = JSON.parse(document.getElementById('network-presets-data').textContent);
+  },
+  applyPreset(i) {
+    const p = this.presets[i];
+    if (!p) return;
+    this.form.name = p.name;
+    this.form.offer_url_param = p.offer_url_param || 'sub_id_1';
+    this.form.postback_template = p.postback_template || '';
+    this.$refs.addPanel.open = true;
+    this.$refs.addPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}" x-init="init()">
+  <div class="mb-4">
+    <details x-ref="addPanel" class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+      <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Сеть') }}</summary>
+      <form method="post" action="/networks/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input type="text" name="name" x-model="form.name" placeholder="{{ _('Название') }}" required
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="offer_url_param" x-model="form.offer_url_param"
+               placeholder="{{ _('URL оффера') }} param (sub_id_1)"
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="postback_template" x-model="form.postback_template"
+               placeholder="postback template (/postback?click_id=...)"
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+      </form>
+    </details>
+  </div>
+
+  <div class="bg-surface rounded-xl border border-surface-border p-4 mb-6">
+    <div class="text-xs text-slate-500 mb-2">{{ _('Шаблон из пресета') }} — {{ _('заполняет форму выше') }}</div>
+    <div class="flex flex-wrap gap-2">
+      {% for p in preset_items %}
+      <button type="button"
+              @click="applyPreset({{ loop.index0 }})"
+              class="text-xs px-3 py-1.5 rounded-lg border border-surface-border bg-white hover:border-primary hover:text-primary">
+        {{ p.name }} <span class="text-slate-400 num">{{ p.offer_url_param }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+  {% if networks %}
+  <table class="w-full text-sm">
+    <thead class="bg-surface"><tr class="text-left text-slate-500">
+      <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
+      <th class="py-3 px-4 font-medium">{{ _('URL оффера') }} param</th>
+      <th class="py-3 px-4 font-medium">Postback</th>
+      <th class="py-3 px-4"></th>
+    </tr></thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for n in networks %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-3 px-4 font-medium text-slate-800">{{ n.name }}</td>
+        <td class="py-3 px-4 num text-slate-500">{{ n.offer_url_param }}</td>
+        <td class="py-3 px-4 num text-slate-400 truncate max-w-xs">{{ n.postback_template or '—' }}</td>
+        <td class="py-3 px-4 text-right">
+          <form method="post" action="/networks/{{ n.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+            <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">🔗</div><p>{{ _('Пока нет данных') }}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

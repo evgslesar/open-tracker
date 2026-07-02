@@ -1,0 +1,307 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Open Tracker 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Language: en\n"
+"Language-Team: \n"
+
+msgid "Open Tracker"
+msgstr "Open Tracker"
+
+msgid "CPA / Affiliate Tracker"
+msgstr "CPA / Affiliate Tracker"
+
+msgid "Дашборд"
+msgstr "Dashboard"
+
+msgid "Статистика"
+msgstr "Statistics"
+
+msgid "Кампании"
+msgstr "Campaigns"
+
+msgid "Потоки"
+msgstr "Streams"
+
+msgid "Офферы"
+msgstr "Offers"
+
+msgid "Лендинги"
+msgstr "Landings"
+
+msgid "Источники"
+msgstr "Traffic sources"
+
+msgid "Партнёрские сети"
+msgstr "Affiliate networks"
+
+msgid "Домены"
+msgstr "Domains"
+
+msgid "Конверсии"
+msgstr "Conversions"
+
+msgid "Интеграции"
+msgstr "Integrations"
+
+msgid "Выйти"
+msgstr "Sign out"
+
+msgid "Вход"
+msgstr "Sign in"
+
+msgid "Войти"
+msgstr "Sign in"
+
+msgid "Email"
+msgstr "Email"
+
+msgid "Пароль"
+msgstr "Password"
+
+msgid "Неверный email или пароль"
+msgstr "Invalid email or password"
+
+msgid "Демо: admin@example.local / admin"
+msgstr "Demo: admin@example.local / admin"
+
+msgid "Клики"
+msgstr "Clicks"
+
+msgid "Уникальные"
+msgstr "Unique"
+
+msgid "Конверсии"
+msgstr "Conversions"
+
+msgid "Доход"
+msgstr "Revenue"
+
+msgid "Клики и конверсии за 14 дней"
+msgstr "Clicks & conversions (14 days)"
+
+msgid "Топ кампаний"
+msgstr "Top campaigns"
+
+msgid "Все отчёты"
+msgstr "All reports"
+
+msgid "Кампания"
+msgstr "Campaign"
+
+msgid "CR"
+msgstr "CR"
+
+msgid "С"
+msgstr "From"
+
+msgid "По"
+msgstr "To"
+
+msgid "Группировка"
+msgstr "Group by"
+
+msgid "По дате"
+msgstr "By date"
+
+msgid "По кампании"
+msgstr "By campaign"
+
+msgid "По потоку"
+msgstr "By stream"
+
+msgid "По офферу"
+msgstr "By offer"
+
+msgid "По стране"
+msgstr "By country"
+
+msgid "По источнику"
+msgstr "By source"
+
+msgid "По ключевику"
+msgstr "By keyword"
+
+msgid "По ОС"
+msgstr "By OS"
+
+msgid "По браузеру"
+msgstr "By browser"
+
+msgid "По устройству"
+msgstr "By device"
+
+msgid "Применить"
+msgstr "Apply"
+
+msgid "Сбросить"
+msgstr "Reset"
+
+msgid "Динамика"
+msgstr "Trend"
+
+msgid "Распределение"
+msgstr "Distribution"
+
+msgid "Детализация"
+msgstr "Detail"
+
+msgid "Группа"
+msgstr "Group"
+
+msgid "Уник."
+msgstr "Uniq."
+
+msgid "Конв."
+msgstr "Conv."
+
+msgid "EPC"
+msgstr "EPC"
+
+msgid "ROI"
+msgstr "ROI"
+
+msgid "Нет данных за выбранный период"
+msgstr "No data for the selected period"
+
+msgid "Пока нет данных"
+msgstr "No data yet"
+
+msgid "Создать первую кампанию"
+msgstr "Create your first campaign"
+
+msgid "Название"
+msgstr "Name"
+
+msgid "Slug"
+msgstr "Slug"
+
+msgid "Статус"
+msgstr "Status"
+
+msgid "Создана"
+msgstr "Created"
+
+msgid "Активна"
+msgstr "Active"
+
+msgid "Пауза"
+msgstr "Paused"
+
+msgid "Кампаний пока нет"
+msgstr "No campaigns yet"
+
+msgid "Запустите `opentracker seed-demo` для демо-данных"
+msgstr "Run `opentracker seed-demo` for demo data"
+
+msgid "Входящие точки трафика. Каждая кампания содержит потоки (streams) с фильтрами."
+msgstr "Inbound traffic entry points. Each campaign holds streams with filters."
+
+msgid "Создать кампанию"
+msgstr "Create campaign"
+
+msgid "Редактировать"
+msgstr "Edit"
+
+msgid "Удалить"
+msgstr "Delete"
+
+msgid "Сохранить"
+msgstr "Save"
+
+msgid "Отмена"
+msgstr "Cancel"
+
+msgid "Назад"
+msgstr "Back"
+
+msgid "URL кампании"
+msgstr "Campaign URL"
+
+msgid "Источник трафика"
+msgstr "Traffic source"
+
+msgid "Домен"
+msgstr "Domain"
+
+msgid "Действие по умолчанию"
+msgstr "Default action"
+
+msgid "Режим уникальности"
+msgstr "Uniqueness mode"
+
+msgid "Активна ли кампания"
+msgstr "Campaign active"
+
+msgid "Заметки"
+msgstr "Notes"
+
+msgid "Поток"
+msgstr "Stream"
+
+msgid "Потоки кампании"
+msgstr "Campaign streams"
+
+msgid "Тип вывода"
+msgstr "Output type"
+
+msgid "Оффер"
+msgstr "Offer"
+
+msgid "Лендинг"
+msgstr "Landing"
+
+msgid "Группа"
+msgstr "Group"
+
+msgid "Вес"
+msgstr "Weight"
+
+msgid "Позиция"
+msgstr "Position"
+
+msgid "Условия фильтрации"
+msgstr "Filter conditions"
+
+msgid "Добавить условие"
+msgstr "Add condition"
+
+msgid "Поле"
+msgstr "Field"
+
+msgid "Оператор"
+msgstr "Operator"
+
+msgid "Значение"
+msgstr "Value"
+
+msgid "Сеть"
+msgstr "Network"
+
+msgid "Партнёрская сеть"
+msgstr "Affiliate network"
+
+msgid "Шаблон из пресета"
+msgstr "Preset template"
+
+msgid "URL оффера"
+msgstr "Offer URL"
+
+msgid "Выплата"
+msgstr "Payout"
+
+msgid "Валюта"
+msgstr "Currency"
+
+msgid "Страны"
+msgstr "Countries"
+
+msgid "URL лендинга"
+msgstr "Landing URL"
+
+msgid "API-ключ"
+msgstr "API key"

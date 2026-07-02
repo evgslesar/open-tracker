@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Лендинги') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Лендинги') }}{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+    <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Лендинг') }}</summary>
+    <form method="post" action="/landings/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <input type="text" name="url" placeholder="{{ _('URL лендинга') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary"> {{ _('Активна') }}</label>
+      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+    </form>
+  </details>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+  {% if landings %}
+  <table class="w-full text-sm">
+    <thead class="bg-surface"><tr class="text-left text-slate-500">
+      <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
+      <th class="py-3 px-4 font-medium">{{ _('URL лендинга') }}</th>
+      <th class="py-3 px-4 font-medium text-center">{{ _('Статус') }}</th>
+      <th class="py-3 px-4"></th>
+    </tr></thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for l in landings %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-3 px-4 font-medium text-slate-800">{{ l.name }}</td>
+        <td class="py-3 px-4 num text-slate-500 truncate max-w-xs">{{ l.url }}</td>
+        <td class="py-3 px-4 text-center">
+          {% if l.is_active %}<span class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">{{ _('Активна') }}</span>
+          {% else %}<span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{{ _('Пауза') }}</span>{% endif %}
+        </td>
+        <td class="py-3 px-4 text-right">
+          <form method="post" action="/landings/{{ l.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+            <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">📄</div><p>{{ _('Пока нет данных') }}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

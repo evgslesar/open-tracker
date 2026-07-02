@@ -1,0 +1,308 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Open Tracker 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"Language: ru\n"
+"Language-Team: \n"
+
+# Russian is the source language — strings pass through untranslated.
+msgid "Open Tracker"
+msgstr "Open Tracker"
+
+msgid "CPA / Affiliate Tracker"
+msgstr "CPA / Affiliate Tracker"
+
+msgid "Дашборд"
+msgstr "Дашборд"
+
+msgid "Статистика"
+msgstr "Статистика"
+
+msgid "Кампании"
+msgstr "Кампании"
+
+msgid "Потоки"
+msgstr "Потоки"
+
+msgid "Офферы"
+msgstr "Офферы"
+
+msgid "Лендинги"
+msgstr "Лендинги"
+
+msgid "Источники"
+msgstr "Источники"
+
+msgid "Партнёрские сети"
+msgstr "Партнёрские сети"
+
+msgid "Домены"
+msgstr "Домены"
+
+msgid "Конверсии"
+msgstr "Конверсии"
+
+msgid "Интеграции"
+msgstr "Интеграции"
+
+msgid "Выйти"
+msgstr "Выйти"
+
+msgid "Вход"
+msgstr "Вход"
+
+msgid "Войти"
+msgstr "Войти"
+
+msgid "Email"
+msgstr "Email"
+
+msgid "Пароль"
+msgstr "Пароль"
+
+msgid "Неверный email или пароль"
+msgstr "Неверный email или пароль"
+
+msgid "Демо: admin@example.local / admin"
+msgstr "Демо: admin@example.local / admin"
+
+msgid "Клики"
+msgstr "Клики"
+
+msgid "Уникальные"
+msgstr "Уникальные"
+
+msgid "Конверсии"
+msgstr "Конверсии"
+
+msgid "Доход"
+msgstr "Доход"
+
+msgid "Клики и конверсии за 14 дней"
+msgstr "Клики и конверсии за 14 дней"
+
+msgid "Топ кампаний"
+msgstr "Топ кампаний"
+
+msgid "Все отчёты"
+msgstr "Все отчёты"
+
+msgid "Кампания"
+msgstr "Кампания"
+
+msgid "CR"
+msgstr "CR"
+
+msgid "С"
+msgstr "С"
+
+msgid "По"
+msgstr "По"
+
+msgid "Группировка"
+msgstr "Группировка"
+
+msgid "По дате"
+msgstr "По дате"
+
+msgid "По кампании"
+msgstr "По кампании"
+
+msgid "По потоку"
+msgstr "По потоку"
+
+msgid "По офферу"
+msgstr "По офферу"
+
+msgid "По стране"
+msgstr "По стране"
+
+msgid "По источнику"
+msgstr "По источнику"
+
+msgid "По ключевику"
+msgstr "По ключевику"
+
+msgid "По ОС"
+msgstr "По ОС"
+
+msgid "По браузеру"
+msgstr "По браузеру"
+
+msgid "По устройству"
+msgstr "По устройству"
+
+msgid "Применить"
+msgstr "Применить"
+
+msgid "Сбросить"
+msgstr "Сбросить"
+
+msgid "Динамика"
+msgstr "Динамика"
+
+msgid "Распределение"
+msgstr "Распределение"
+
+msgid "Детализация"
+msgstr "Детализация"
+
+msgid "Группа"
+msgstr "Группа"
+
+msgid "Уник."
+msgstr "Уник."
+
+msgid "Конв."
+msgstr "Конв."
+
+msgid "EPC"
+msgstr "EPC"
+
+msgid "ROI"
+msgstr "ROI"
+
+msgid "Нет данных за выбранный период"
+msgstr "Нет данных за выбранный период"
+
+msgid "Пока нет данных"
+msgstr "Пока нет данных"
+
+msgid "Создать первую кампанию"
+msgstr "Создать первую кампанию"
+
+msgid "Название"
+msgstr "Название"
+
+msgid "Slug"
+msgstr "Slug"
+
+msgid "Статус"
+msgstr "Статус"
+
+msgid "Создана"
+msgstr "Создана"
+
+msgid "Активна"
+msgstr "Активна"
+
+msgid "Пауза"
+msgstr "Пауза"
+
+msgid "Кампаний пока нет"
+msgstr "Кампаний пока нет"
+
+msgid "Запустите `opentracker seed-demo` для демо-данных"
+msgstr "Запустите `opentracker seed-demo` для демо-данных"
+
+msgid "Входящие точки трафика. Каждая кампания содержит потоки (streams) с фильтрами."
+msgstr "Входящие точки трафика. Каждая кампания содержит потоки (streams) с фильтрами."
+
+msgid "Создать кампанию"
+msgstr "Создать кампанию"
+
+msgid "Редактировать"
+msgstr "Редактировать"
+
+msgid "Удалить"
+msgstr "Удалить"
+
+msgid "Сохранить"
+msgstr "Сохранить"
+
+msgid "Отмена"
+msgstr "Отмена"
+
+msgid "Назад"
+msgstr "Назад"
+
+msgid "URL кампании"
+msgstr "URL кампании"
+
+msgid "Источник трафика"
+msgstr "Источник трафика"
+
+msgid "Домен"
+msgstr "Домен"
+
+msgid "Действие по умолчанию"
+msgstr "Действие по умолчанию"
+
+msgid "Режим уникальности"
+msgstr "Режим уникальности"
+
+msgid "Активна ли кампания"
+msgstr "Активна ли кампания"
+
+msgid "Заметки"
+msgstr "Заметки"
+
+msgid "Поток"
+msgstr "Поток"
+
+msgid "Потоки кампании"
+msgstr "Потоки кампании"
+
+msgid "Тип вывода"
+msgstr "Тип вывода"
+
+msgid "Оффер"
+msgstr "Оффер"
+
+msgid "Лендинг"
+msgstr "Лендинг"
+
+msgid "Группа"
+msgstr "Группа"
+
+msgid "Вес"
+msgstr "Вес"
+
+msgid "Позиция"
+msgstr "Позиция"
+
+msgid "Условия фильтрации"
+msgstr "Условия фильтрации"
+
+msgid "Добавить условие"
+msgstr "Добавить условие"
+
+msgid "Поле"
+msgstr "Поле"
+
+msgid "Оператор"
+msgstr "Оператор"
+
+msgid "Значение"
+msgstr "Значение"
+
+msgid "Сеть"
+msgstr "Сеть"
+
+msgid "Партнёрская сеть"
+msgstr "Партнёрская сеть"
+
+msgid "Шаблон из пресета"
+msgstr "Шаблон из пресета"
+
+msgid "URL оффера"
+msgstr "URL оффера"
+
+msgid "Выплата"
+msgstr "Выплата"
+
+msgid "Валюта"
+msgstr "Валюта"
+
+msgid "Страны"
+msgstr "Страны"
+
+msgid "URL лендинга"
+msgstr "URL лендинга"
+
+msgid "API-ключ"
+msgstr "API-ключ"

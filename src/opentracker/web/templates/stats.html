@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Статистика') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Статистика') }}{% endblock %}
+
+{% block content %}
+{# Filters #}
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 flex flex-wrap items-end gap-3 text-sm">
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('С') }}</label>
+    <input type="date" name="date_from" value="{{ filters.date_from }}"
+           class="rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('По') }}</label>
+    <input type="date" name="date_to" value="{{ filters.date_to }}"
+           class="rounded-lg border border-surface-border px-2 py-1.5">
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Группировка') }}</label>
+    <select name="group_by" class="rounded-lg border border-surface-border px-2 py-1.5">
+      {% set groups = [
+        ('date', _('По дате')),
+        ('campaign', _('По кампании')),
+        ('stream', _('По потоку')),
+        ('offer', _('По офферу')),
+        ('country', _('По стране')),
+        ('source', _('По источнику')),
+        ('keyword', _('По ключевику')),
+        ('os', _('По ОС')),
+        ('browser', _('По браузеру')),
+        ('device_type', _('По устройству')),
+      ] %}
+      {% for key, label in groups %}
+      <option value="{{ key }}" {{ 'selected' if filters.group_by == key }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
+  <a href="/stats/export.xlsx?date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&group_by={{ filters.group_by }}"
+     class="text-primary hover:underline px-2 py-1.5">XLSX</a>
+  <a href="/stats" class="text-slate-500 hover:text-slate-700 px-2 py-1.5">{{ _('Сбросить') }}</a>
+</form>
+
+{# KPI cards #}
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6" id="kpiCards"
+     x-data="statsPage()">
+  <template x-for="kpi in kpis" :key="kpi.label">
+    <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+      <div class="text-sm text-slate-500" x-text="kpi.label"></div>
+      <div class="mt-2 text-2xl font-bold num" x-text="kpi.value"></div>
+    </div>
+  </template>
+</div>
+
+{# Charts grid #}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+    <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Динамика') }}</h2>
+    <canvas id="trendChart" height="100"></canvas>
+  </div>
+  <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+    <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Распределение') }}</h2>
+    <canvas id="distChart" height="100"></canvas>
+  </div>
+</div>
+
+{# Detail table (data-driven, mirrors open-erp reports/generic.html) #}
+<div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <div class="flex items-center justify-between mb-4">
+    <h2 class="text-sm font-semibold text-slate-700">{{ _('Детализация') }}</h2>
+    <div class="flex gap-2 text-xs">
+      <a href="/api/stats/activity-data?{{ request.url.query }}" class="text-primary hover:underline">JSON</a>
+    </div>
+  </div>
+  {% if chart_data.rows %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="text-left text-slate-500 border-b border-surface-border">
+          <th class="py-2 font-medium">{{ chart_data.row_label or _('Группа') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('Клики') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('Уник.') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('Конв.') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('CR') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('EPC') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('ROI') }}</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-surface-border">
+        {% for r in chart_data.rows %}
+        <tr>
+          <td class="py-2">{{ r.label }}</td>
+          <td class="py-2 text-right num">{{ r.clicks }}</td>
+          <td class="py-2 text-right num">{{ r.unique_clicks }}</td>
+          <td class="py-2 text-right num">{{ r.conversions }}</td>
+          <td class="py-2 text-right num">{{ '%.2f'|format(r.cr) }}%</td>
+          <td class="py-2 text-right num">{{ r.epc|money }}</td>
+          <td class="py-2 text-right num {{ 'text-emerald-600' if r.roi >= 0 else 'text-red-600' }}">{{ '%.1f'|format(r.roi) }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-10 text-slate-400">{{ _('Нет данных за выбранный период') }}</div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+const chartData = {{ chart_data|tojson }};
+
+function statsPage() {
+  return {
+    kpis: chartData.kpis || [],
+  };
+}
+
+const PALETTE = ['#3B82F6','#10B981','#F59E0B','#8B5CF6','#EC4899','#EF4444','#14B8A6','#F97316'];
+const trend = document.getElementById('trendChart');
+if (trend && chartData.trend && chartData.trend.labels && chartData.trend.labels.length) {
+  new Chart(trend, {
+    type: 'line',
+    data: {
+      labels: chartData.trend.labels,
+      datasets: [
+        { label: '{{ _("Клики") }}', data: chartData.trend.clicks, borderColor: '#3B82F6', backgroundColor: 'rgba(59,130,246,.15)', tension: .3, fill: true },
+        { label: '{{ _("Конверсии") }}', data: chartData.trend.conversions, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,.15)', tension: .3, fill: true },
+      ],
+    },
+    options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'top' } } },
+  });
+}
+
+const dist = document.getElementById('distChart');
+if (dist && chartData.distribution && chartData.distribution.labels && chartData.distribution.labels.length) {
+  new Chart(dist, {
+    type: 'doughnut',
+    data: {
+      labels: chartData.distribution.labels,
+      datasets: [{ data: chartData.distribution.values, backgroundColor: PALETTE }],
+    },
+    options: { responsive: true, plugins: { legend: { position: 'right' } } },
+  });
+}
+</script>
+{% endblock %}

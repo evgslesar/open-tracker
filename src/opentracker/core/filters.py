@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+from typing import Any
+
+# The filter engine — the heart of the tracker.
+#
+# A stream carries a list of conditions (one row per condition in
+# cmp_stream_filters). Conditions within a stream are AND-ed: the stream
+# matches the click only if EVERY condition passes. Each condition is:
+#
+#   {"field": "country", "op": "in", "value": ["RU", "US"], "is_negate": False}
+#
+# Fields are resolved from a flat click context dict (see build_click_context()
+# in clicks.py): country, region, city, isp, asn, os, os_version, browser,
+# browser_version, device_type, brand, language, is_anonymous_proxy, ua, ip,
+# keyword, source, creative, sub_id_1..sub_id_3, hour, dow (day-of-week).
+
+# Each operator is a predicate: op(actual_value, expected_value) -> bool.
+# `expected_value` is the JSON-decoded `value` column from cmp_stream_filters.
+
+
+def _op_eq(actual: Any, expected: Any) -> bool:
+    return actual == expected
+
+
+def _op_ne(actual: Any, expected: Any) -> bool:
+    return actual != expected
+
+
+def _op_in(actual: Any, expected: Any) -> bool:
+    if not isinstance(expected, list):
+        expected = [expected]
+    return actual in expected
+
+
+def _op_not_in(actual: Any, expected: Any) -> bool:
+    return not _op_in(actual, expected)
+
+
+def _op_contains(actual: Any, expected: Any) -> bool:
+    if actual is None:
+        return False
+    return str(expected).lower() in str(actual).lower()
+
+
+def _op_regex(actual: Any, expected: Any) -> bool:
+    if actual is None:
+        return False
+    try:
+        return re.search(str(expected), str(actual)) is not None
+    except re.error:
+        return False
+
+
+def _op_gt(actual: Any, expected: Any) -> bool:
+    try:
+        return float(actual) > float(expected)
+    except (TypeError, ValueError):
+        return False
+
+
+def _op_lt(actual: Any, expected: Any) -> bool:
+    try:
+        return float(actual) < float(expected)
+    except (TypeError, ValueError):
+        return False
+
+
+def _op_range(actual: Any, expected: Any) -> bool:
+    """Expected: [lo, hi] inclusive. Works for numbers and version strings."""
+    if not isinstance(expected, (list, tuple)) or len(expected) != 2:
+        return False
+    lo, hi = expected
+    try:
+        v = float(actual)
+        return float(lo) <= v <= float(hi)
+    except (TypeError, ValueError):
+        if actual is None:
+            return False
+        return str(lo) <= str(actual) <= str(hi)
+
+
+def _op_version_min(actual: Any, expected: Any) -> bool:
+    """actual version >= expected, compared as dotted-numeric tuples."""
+    return _version_cmp(actual, expected) >= 0
+
+
+def _op_version_max(actual: Any, expected: Any) -> bool:
+    return _version_cmp(actual, expected) <= 0
+
+
+def _version_tuple(value: Any) -> tuple[int, ...]:
+    if value is None:
+        return ()
+    parts = re.findall(r"\d+", str(value))
+    return tuple(int(p) for p in parts) if parts else ()
+
+
+def _version_cmp(a: Any, b: Any) -> int:
+    ta, tb = _version_tuple(a), _version_tuple(b)
+    # Pad to equal length so (13,) > (13,0) is False — they are equal.
+    length = max(len(ta), len(tb))
+    ta_padded = ta + (0,) * (length - len(ta))
+    tb_padded = tb + (0,) * (length - len(tb))
+    if ta_padded < tb_padded:
+        return -1
+    if ta_padded > tb_padded:
+        return 1
+    return 0
+
+
+def _op_ip_in(actual: Any, expected: Any) -> bool:
+    """actual IP is within expected (single IP, CIDR, or list of either)."""
+    if actual is None:
+        return False
+    networks = _normalize_networks(expected)
+    try:
+        addr = ipaddress.ip_address(str(actual))
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
+def _normalize_networks(expected: Any) -> list[ipaddress._BaseNetwork]:
+    items = expected if isinstance(expected, list) else [expected]
+    nets: list[ipaddress._BaseNetwork] = []
+    for item in items:
+        s = str(item).strip()
+        if not s:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(s, strict=False))
+        except ValueError:
+            continue
+    return nets
+
+
+OPERATORS = {
+    "eq": _op_eq,
+    "ne": _op_ne,
+    "in": _op_in,
+    "not_in": _op_not_in,
+    "contains": _op_contains,
+    "regex": _op_regex,
+    "gt": _op_gt,
+    "lt": _op_lt,
+    "range": _op_range,
+    "version_min": _op_version_min,
+    "version_max": _op_version_max,
+    "ip_in": _op_ip_in,
+}
+
+
+def evaluate_condition(condition: dict, context: dict) -> bool:
+    """Evaluate a single condition against a flat click context.
+
+    A condition with a field not present in context (or None) fails for
+    positive operators, unless the operator is itself a "not" form. Missing
+    data should never let a visitor slip into a restricted stream.
+    """
+    field = condition.get("field")
+    op_name = condition.get("op", "eq")
+    expected = condition.get("value")
+    is_negate = condition.get("is_negate", False)
+
+    op_fn = OPERATORS.get(op_name)
+    if op_fn is None:
+        return False
+
+    actual = context.get(field)
+    # If the expected value is JSON-encoded (came straight from the DB column),
+    # decode it once. We tolerate both raw Python values and JSON strings.
+    if isinstance(expected, str):
+        expected = _maybe_load_json(expected)
+
+    result = op_fn(actual, expected)
+    return (not result) if is_negate else result
+
+
+def _maybe_load_json(value: str) -> Any:
+    """Decode a JSON scalar/list/string; fall back to the raw string."""
+    stripped = value.strip()
+    if not stripped:
+        return value
+    if stripped[0] in "[{\"0123456789-tnf":
+        try:
+            return json.loads(stripped)
+        except (ValueError, TypeError):
+            pass
+    return value
+
+
+def evaluate(conditions: list[dict], context: dict) -> bool:
+    """Evaluate ALL conditions (AND semantics). Empty list matches everything."""
+    return all(evaluate_condition(c, context) for c in conditions)
+
+
+def evaluate_any(conditions: list[dict], context: dict) -> bool:
+    """OR semantics — any condition passing makes the group match."""
+    return any(evaluate_condition(c, context) for c in conditions)

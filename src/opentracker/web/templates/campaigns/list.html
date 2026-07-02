@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Кампании') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Кампании') }}{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-4">
+  <p class="text-sm text-slate-500">{{ _('Входящие точки трафика. Каждая кампания содержит потоки (streams) с фильтрами.') }}</p>
+  <a href="/campaigns/new" class="bg-primary hover:bg-primary-dark text-white text-sm px-4 py-2 rounded-lg font-medium">+ {{ _('Создать кампанию') }}</a>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+  {% if campaigns %}
+  <table class="w-full text-sm">
+    <thead class="bg-surface">
+      <tr class="text-left text-slate-500">
+        <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
+        <th class="py-3 px-4 font-medium">{{ _('Slug') }}</th>
+        <th class="py-3 px-4 font-medium text-center">{{ _('Статус') }}</th>
+        <th class="py-3 px-4 font-medium">{{ _('Создана') }}</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for c in campaigns %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-3 px-4 font-medium text-slate-800">
+          <a href="/campaigns/{{ c.id }}" class="hover:text-primary hover:underline">{{ c.name }}</a>
+        </td>
+        <td class="py-3 px-4 num text-slate-500">/click/{{ c.slug }}</td>
+        <td class="py-3 px-4 text-center">
+          {% if c.is_active %}
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-emerald-50 text-emerald-600">● {{ _('Активна') }}</span>
+          {% else %}
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">● {{ _('Пауза') }}</span>
+          {% endif %}
+        </td>
+        <td class="py-3 px-4 num text-slate-500">{{ c.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400">
+    <div class="text-4xl mb-3">🎯</div>
+    <p class="mb-3">{{ _('Кампаний пока нет') }}</p>
+    <p class="text-xs">{{ _('Запустите `opentracker seed-demo` для демо-данных') }}</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

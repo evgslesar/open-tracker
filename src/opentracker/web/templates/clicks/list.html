@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Журнал кликов') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Журнал кликов') }}{% endblock %}
+
+{% block content %}
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 flex flex-wrap items-end gap-3 text-sm">
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Кампания') }}</label>
+    <select name="campaign_id" class="rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="">—</option>
+      {% for c in campaigns %}
+      <option value="{{ c.id }}" {{ 'selected' if filters.campaign_id == c.id }}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Бот') }}</label>
+    <select name="is_bot" class="rounded-lg border border-surface-border px-2 py-1.5">
+      <option value="" {{ 'selected' if not filters.is_bot }}>{{ _('Все') }}</option>
+      <option value="0" {{ 'selected' if filters.is_bot == '0' }}>{{ _('Люди') }}</option>
+      <option value="1" {{ 'selected' if filters.is_bot == '1' }}>{{ _('Боты') }}</option>
+    </select>
+  </div>
+  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
+  <a href="/clicks/export.csv?campaign_id={{ filters.campaign_id or '' }}&is_bot={{ filters.is_bot }}"
+     class="text-primary hover:underline px-2 py-1.5">CSV</a>
+</form>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+  {% if clicks %}
+  <table class="w-full text-sm">
+    <thead class="bg-surface"><tr class="text-left text-slate-500">
+      <th class="py-3 px-4 font-medium">ID</th>
+      <th class="py-3 px-4 font-medium">{{ _('Время') }}</th>
+      <th class="py-3 px-4 font-medium">{{ _('Кампания') }}</th>
+      <th class="py-3 px-4 font-medium">{{ _('Источник') }}</th>
+      <th class="py-3 px-4 font-medium">IP</th>
+      <th class="py-3 px-4 font-medium">{{ _('Страна') }}</th>
+      <th class="py-3 px-4 font-medium text-center">{{ _('Бот') }}</th>
+    </tr></thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for c in clicks %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-3 px-4 num text-slate-600">{{ c.id[:12] }}…</td>
+        <td class="py-3 px-4 num text-slate-500">{{ c.occurred_at }}</td>
+        <td class="py-3 px-4 num">#{{ c.campaign_id }}</td>
+        <td class="py-3 px-4">{{ c.source or '—' }}</td>
+        <td class="py-3 px-4 num">{{ c.ip or '—' }}</td>
+        <td class="py-3 px-4">{{ c.country or '—' }}</td>
+        <td class="py-3 px-4 text-center">{{ '✓' if c.is_bot else '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">📋</div><p>{{ _('Пока нет данных') }}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

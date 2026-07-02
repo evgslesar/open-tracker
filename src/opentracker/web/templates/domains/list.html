@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Домены') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Домены') }}{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+    <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Домен') }}</summary>
+    <form method="post" action="/domains/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <input type="text" name="domain" placeholder="track.example.com" required
+             class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="kind" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <option value="tracking">tracking</option>
+        <option value="mirror">mirror</option>
+        <option value="landing">landing</option>
+      </select>
+      <label class="flex items-center gap-2 text-sm text-slate-600">
+        <input type="checkbox" name="ssl_enabled" value="true" class="rounded border-surface-border text-primary"> SSL
+      </label>
+      <label class="flex items-center gap-2 text-sm text-slate-600">
+        <input type="checkbox" name="is_default" value="true" class="rounded border-surface-border text-primary"> {{ _('По умолчанию') }}
+      </label>
+      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+    </form>
+  </details>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+  {% if domains %}
+  <table class="w-full text-sm">
+    <thead class="bg-surface"><tr class="text-left text-slate-500">
+      <th class="py-3 px-4 font-medium">{{ _('Домен') }}</th>
+      <th class="py-3 px-4 font-medium">kind</th>
+      <th class="py-3 px-4 font-medium text-center">SSL</th>
+      <th class="py-3 px-4"></th>
+    </tr></thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for d in domains %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-3 px-4 font-medium text-slate-800">{{ d.domain }}</td>
+        <td class="py-3 px-4 text-slate-500">{{ d.kind }}</td>
+        <td class="py-3 px-4 text-center">{{ '✓' if d.ssl_enabled else '' }}</td>
+        <td class="py-3 px-4 text-right">
+          <form method="post" action="/domains/{{ d.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+            <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">🌐</div><p>{{ _('Пока нет данных') }}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

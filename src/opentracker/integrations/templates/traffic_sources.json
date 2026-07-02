@@ -1,0 +1,124 @@
+{
+  "_comment": "Traffic source presets. Each defines how inbound campaign URL params map (source/keyword/creative/sub_id) and, where supported, a cost auto-import config. cost_sync fields: kind ('none'|'manual'|'api'), api_endpoint, auth ('query'|'header'), token_param (the query/header name carrying the API token).",
+  "sources": [
+    {
+      "slug": "generic",
+      "name": "Generic / Custom",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1", "sub_id_2", "sub_id_3"],
+      "cost_sync": {"kind": "manual"}
+    },
+    {
+      "slug": "exoclick",
+      "name": "ExoClick",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1", "sub_id_2"],
+      "cost_sync": {
+        "kind": "api",
+        "api_endpoint": "https://api.exoclick.com/v2.0/stats",
+        "auth": "query",
+        "token_param": "token",
+        "cost_field": "cost",
+        "clicks_field": "clicks",
+        "date_field": "date"
+      }
+    },
+    {
+      "slug": "propellerads",
+      "name": "PropellerAds",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1"],
+      "cost_sync": {
+        "kind": "api",
+        "api_endpoint": "https://partners.propellerads.com/v1/stats",
+        "auth": "header",
+        "token_param": "Authorization",
+        "cost_field": "spent",
+        "clicks_field": "clicks",
+        "date_field": "date"
+      }
+    },
+    {
+      "slug": "rollerads",
+      "name": "RollerAds",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1"],
+      "cost_sync": {"kind": "manual"}
+    },
+    {
+      "slug": "richads",
+      "name": "RichAds",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1"],
+      "cost_sync": {"kind": "manual"}
+    },
+    {
+      "slug": "mgid",
+      "name": "MGID",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1", "sub_id_2"],
+      "cost_sync": {"kind": "manual"}
+    },
+    {
+      "slug": "facebook",
+      "name": "Facebook Ads",
+      "source_param": "source",
+      "keyword_param": "adset",
+      "creative_param": "ad",
+      "sub_id_params": ["sub_id_1", "sub_id_2"],
+      "cost_sync": {"kind": "manual"},
+      "click_id_param": "fbclid"
+    },
+    {
+      "slug": "google_ads",
+      "name": "Google Ads",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1"],
+      "cost_sync": {"kind": "manual"},
+      "click_id_param": "gclid"
+    },
+    {
+      "slug": "yandex_direct",
+      "name": "Yandex Direct",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1", "sub_id_2"],
+      "cost_sync": {"kind": "manual"},
+      "click_id_param": "yclid"
+    },
+    {
+      "slug": "tiktok_ads",
+      "name": "TikTok Ads",
+      "source_param": "source",
+      "keyword_param": "adgroup",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1"],
+      "cost_sync": {"kind": "manual"},
+      "click_id_param": "ttclid"
+    },
+    {
+      "slug": "push_house",
+      "name": "Push.House",
+      "source_param": "source",
+      "keyword_param": "keyword",
+      "creative_param": "creative",
+      "sub_id_params": ["sub_id_1"],
+      "cost_sync": {"kind": "manual"}
+    }
+  ]
+}

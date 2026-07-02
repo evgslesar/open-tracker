@@ -1,0 +1,122 @@
+{
+  "_comment": "Affiliate network presets. Each defines how the tracker injects the click_id into the offer URL (offer_url_param + macro) and the postback template the network should call back. Keys: slug (stable id). Fields: name, offer_url_param, offer_macro, postback_template, param_aliases.",
+  "networks": [
+    {
+      "slug": "generic",
+      "name": "Generic / Custom",
+      "offer_url_param": "sub_id_1",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={click_id}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub_id_1", "click_id", "subid"],
+        "payout": ["payout", "cost", "sum"],
+        "transaction_id": ["tid", "transaction_id", "order_id"],
+        "status": ["status", "goal_status"]
+      }
+    },
+    {
+      "slug": "exoclick",
+      "name": "ExoClick",
+      "offer_url_param": "sub",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={subid}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub", "subid"],
+        "payout": ["payout"],
+        "transaction_id": ["transaction_id"],
+        "status": ["status"]
+      }
+    },
+    {
+      "slug": "propellerads",
+      "name": "PropellerAds",
+      "offer_url_param": "sub_id",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={subid}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub_id", "subid"],
+        "payout": ["payout", "sum"],
+        "transaction_id": ["transaction_id", "tid"],
+        "status": ["status", "goal_status"]
+      }
+    },
+    {
+      "slug": "rollerads",
+      "name": "RollerAds",
+      "offer_url_param": "sub_id",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={subid}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub_id", "subid"],
+        "payout": ["payout"],
+        "transaction_id": ["transaction_id"],
+        "status": ["status"]
+      }
+    },
+    {
+      "slug": "richads",
+      "name": "RichAds",
+      "offer_url_param": "sub_id",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={subid}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub_id", "subid"],
+        "payout": ["payout"],
+        "transaction_id": ["transaction_id"],
+        "status": ["status"]
+      }
+    },
+    {
+      "slug": "mgid",
+      "name": "MGID / Native Ads",
+      "offer_url_param": "sub_id",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={subid}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub_id", "subid", "click_id"],
+        "payout": ["payout", "cost"],
+        "transaction_id": ["transaction_id", "tid"],
+        "status": ["status"]
+      }
+    },
+    {
+      "slug": "crackrevenue",
+      "name": "CrakRevenue",
+      "offer_url_param": "aff_sub",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={aff_sub}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["aff_sub", "subid", "click_id"],
+        "payout": ["payout"],
+        "transaction_id": ["transaction_id", "order_id"],
+        "status": ["status"]
+      }
+    },
+    {
+      "slug": "clickdealer",
+      "name": "ClickDealer",
+      "offer_url_param": "s1",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={s1}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["s1", "subid", "click_id"],
+        "payout": ["payout", "sum"],
+        "transaction_id": ["transaction_id", "tid"],
+        "status": ["status"]
+      }
+    },
+    {
+      "slug": "everflow",
+      "name": "Everflow",
+      "offer_url_param": "sub1",
+      "offer_macro": "{subid}",
+      "postback_template": "/postback?click_id={sub1}&payout={payout}&status={status}&tid={transaction_id}",
+      "param_aliases": {
+        "click_id": ["sub1", "subid"],
+        "payout": ["payout"],
+        "transaction_id": ["transaction_id"],
+        "status": ["status"]
+      }
+    }
+  ]
+}

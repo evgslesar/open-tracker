@@ -1,0 +1,35 @@
+{# Sidebar navigation. Reused for desktop + mobile drawer. #}
+<div class="p-5 border-b border-white/10">
+  <div class="flex items-center gap-2 text-white">
+    <div class="w-8 h-8 rounded-lg bg-accent text-primary-dark font-bold flex items-center justify-center">T</div>
+    <div>
+      <div class="font-semibold leading-tight">{{ _('Open Tracker') }}</div>
+      <div class="text-xs text-white/50">{{ _('CPA / Affiliate Tracker') }}</div>
+    </div>
+  </div>
+</div>
+
+<nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1 text-sm scrollbar-dark">
+  {% set nav = [
+    ('/', '📊', _('Дашборд')),
+    ('/stats', '📈', _('Статистика')),
+    ('/clicks', '📋', _('Журнал кликов')),
+    ('/campaigns', '🎯', _('Кампании')),
+    ('/offers', '🎁', _('Офферы')),
+    ('/landings', '📄', _('Лендинги')),
+    ('/sources', '🛰', _('Источники')),
+    ('/networks', '🔗', _('Партнёрские сети')),
+    ('/domains', '🌐', _('Домены')),
+    ('/settings', '⚙️', _('Настройки')),
+  ] %}
+  {% for href, icon, label in nav %}
+  <a href="{{ href }}" class="flex items-center gap-3 px-3 py-2 rounded-lg text-white/80 hover:bg-white/10 hover:text-white {{ 'bg-white/15 text-white' if request.url.path == href and href != '#' else '' }}">
+    <span class="text-base">{{ icon }}</span>
+    <span>{{ label }}</span>
+  </a>
+  {% endfor %}
+</nav>
+
+<div class="p-3 border-t border-white/10 text-xs text-white/40">
+  v{{ settings and '0.1.0' }}
+</div>

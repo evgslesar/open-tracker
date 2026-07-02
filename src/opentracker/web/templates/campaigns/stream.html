@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Поток') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ stream.name }}{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <a href="/campaigns/{{ stream.campaign_id }}" class="text-sm text-slate-500 hover:text-slate-700">← {{ _('Назад') }}</a>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border p-5 mb-6">
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+    <div><span class="text-slate-400">{{ _('Позиция') }}</span><div class="font-medium num">{{ stream.position }}</div></div>
+    <div><span class="text-slate-400">{{ _('Тип вывода') }}</span><div class="font-medium">{{ stream.output_type }}</div></div>
+    <div><span class="text-slate-400">Mode</span><div class="font-medium">{{ stream.mode }}</div></div>
+    <div>
+      <span class="text-slate-400">{{ _('Статус') }}</span>
+      <div>
+        {% if stream.is_active %}
+        <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">● {{ _('Активна') }}</span>
+        {% else %}
+        <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">● {{ _('Пауза') }}</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{# Filter conditions — AND-ed by the engine #}
+<div class="bg-white rounded-xl shadow-sm border border-surface-border p-5 mb-6">
+  <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Условия фильтрации') }}</h2>
+  {% if filters %}
+  <div class="space-y-2 mb-4">
+    {% for f in filters %}
+    <div class="flex items-center gap-3 bg-surface rounded-lg px-3 py-2 text-sm">
+      <span class="font-mono text-xs px-2 py-0.5 rounded bg-primary/10 text-primary">{{ f.field }}</span>
+      <span class="text-slate-400">{{ f.op }}</span>
+      {% if f.is_negate %}<span class="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">NOT</span>{% endif %}
+      <span class="num text-slate-700 truncate flex-1">{{ f.value }}</span>
+      <form method="post" action="/filters/{{ f.id }}/delete" class="inline">
+        <button class="text-red-500 hover:text-red-700 text-xs" title="{{ _('Удалить') }}">✕</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-sm text-slate-400 mb-4">{{ _('Поток') }} без фильтров — ловит весь трафик кампании.</p>
+  {% endif %}
+
+  <form method="post" action="/streams/{{ stream.id }}/filters/new" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-surface-border pt-4">
+    <div class="sm:col-span-4">
+      <label class="block text-xs text-slate-500 mb-1">{{ _('Поле') }}</label>
+      <select name="field" class="w-full rounded-lg border border-surface-border px-2 py-1.5 text-sm">
+        {% for value, label in field_options %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="sm:col-span-3">
+      <label class="block text-xs text-slate-500 mb-1">{{ _('Оператор') }}</label>
+      <select name="op" class="w-full rounded-lg border border-surface-border px-2 py-1.5 text-sm">
+        {% for value, label in op_options %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="sm:col-span-3">
+      <label class="block text-xs text-slate-500 mb-1">{{ _('Значение') }} <span class="text-slate-400">(JSON для списка)</span></label>
+      <input type="text" name="value" placeholder='RU  или  ["RU","US"]'
+             class="w-full rounded-lg border border-surface-border px-2 py-1.5 text-sm">
+    </div>
+    <label class="sm:col-span-1 flex items-center gap-1 text-xs text-slate-600">
+      <input type="checkbox" name="is_negate" value="true" class="rounded border-surface-border text-primary"> NOT
+    </label>
+    <div class="sm:col-span-1">
+      <button class="w-full bg-primary hover:bg-primary-dark text-white px-3 py-2 rounded-lg text-sm">+</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

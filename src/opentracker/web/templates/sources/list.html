@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Источники') }} · {{ _('Open Tracker') }}{% endblock %}
+{% block page_title %}{{ _('Источники') }}{% endblock %}
+
+{% block content %}
+<script type="application/json" id="source-presets-data">{{ preset_items | tojson }}</script>
+<div x-data="{
+  presets: [],
+  form: {
+    name: '',
+    source_param: 'source',
+    keyword_param: 'keyword',
+    creative_param: 'creative',
+    sub_id_params: '',
+    cost_sync_json: '',
+    api_key: '',
+  },
+  init() {
+    this.presets = JSON.parse(document.getElementById('source-presets-data').textContent);
+  },
+  applyPreset(i) {
+    const p = this.presets[i];
+    if (!p) return;
+    this.form.name = p.name;
+    this.form.source_param = p.source_param || 'source';
+    this.form.keyword_param = p.keyword_param || 'keyword';
+    this.form.creative_param = p.creative_param || 'creative';
+    this.form.sub_id_params = (p.sub_id_params || []).join(', ');
+    const sync = p.cost_sync || {};
+    this.form.cost_sync_json = sync.kind && sync.kind !== 'manual' ? JSON.stringify(sync) : '';
+    this.$refs.addPanel.open = true;
+    this.$refs.addPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}" x-init="init()">
+  <div class="mb-4">
+    <details x-ref="addPanel" class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+      <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Источник') }}</summary>
+      <form method="post" action="/sources/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input type="text" name="name" x-model="form.name" placeholder="{{ _('Название') }}" required
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="source_param" x-model="form.source_param" placeholder="source param"
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="keyword_param" x-model="form.keyword_param" placeholder="keyword param"
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="creative_param" x-model="form.creative_param" placeholder="creative param"
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="text" name="sub_id_params" x-model="form.sub_id_params"
+               placeholder="sub_id params (sub_id_1, sub_id_2)"
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <input type="hidden" name="cost_sync_json" x-model="form.cost_sync_json">
+        <input type="text" name="api_key" x-model="form.api_key"
+               placeholder="{{ _('API-ключ') }} (для cost import)"
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
+        <p class="sm:col-span-2 text-xs text-slate-400" x-show="form.cost_sync_json" x-cloak>
+          Cost sync: <span class="num" x-text="form.cost_sync_json"></span>
+        </p>
+        <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+      </form>
+    </details>
+  </div>
+
+  <div class="bg-surface rounded-xl border border-surface-border p-4 mb-6">
+    <div class="text-xs text-slate-500 mb-2">{{ _('Шаблон из пресета') }} — {{ _('заполняет форму выше') }}</div>
+    <div class="flex flex-wrap gap-2">
+      {% for p in preset_items %}
+      <button type="button"
+              @click="applyPreset({{ loop.index0 }})"
+              class="text-xs px-3 py-1.5 rounded-lg border border-surface-border bg-white hover:border-primary hover:text-primary">
+        {{ p.name }}
+        {% if p.get('cost_sync', {}).get('kind') == 'api' %}<span class="text-emerald-500">$</span>{% endif %}
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
+  {% if sources %}
+  <table class="w-full text-sm">
+    <thead class="bg-surface"><tr class="text-left text-slate-500">
+      <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
+      <th class="py-3 px-4 font-medium">Params</th>
+      <th class="py-3 px-4 font-medium">Cost sync</th>
+      <th class="py-3 px-4"></th>
+    </tr></thead>
+    <tbody class="divide-y divide-surface-border">
+      {% for s in sources %}
+      <tr class="hover:bg-slate-50">
+        <td class="py-3 px-4 font-medium text-slate-800">{{ s.name }}</td>
+        <td class="py-3 px-4 num text-slate-500 text-xs">{{ s.source_param }} / {{ s.keyword_param }} / {{ s.creative_param }}</td>
+        <td class="py-3 px-4 text-xs">
+          {% if s.cost_sync_json %}<span class="text-emerald-600">api</span>
+          {% else %}<span class="text-slate-400">manual</span>{% endif %}
+        </td>
+        <td class="py-3 px-4 text-right">
+          <form method="post" action="/sources/{{ s.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+            <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="text-center py-16 text-slate-400"><div class="text-4xl mb-3">🛰</div><p>{{ _('Пока нет данных') }}</p></div>
+  {% endif %}
+</div>
+{% endblock %}
