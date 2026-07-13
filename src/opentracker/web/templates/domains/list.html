@@ -4,30 +4,30 @@
 
 {% block content %}
 <div class="mb-4">
-  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="add">
     <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Домен') }}</summary>
-    <form method="post" action="/domains/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <form method="post" action="/domains/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="domain-form">
       <input type="text" name="domain" placeholder="track.example.com" required
-             class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <select name="kind" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+             class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-domain">
+      <select name="kind" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-kind">
         <option value="tracking">tracking</option>
         <option value="mirror">mirror</option>
         <option value="landing">landing</option>
       </select>
       <label class="flex items-center gap-2 text-sm text-slate-600">
-        <input type="checkbox" name="ssl_enabled" value="true" class="rounded border-surface-border text-primary"> SSL
+        <input type="checkbox" name="ssl_enabled" value="true" class="rounded border-surface-border text-primary" data-testid="field-ssl_enabled"> SSL
       </label>
       <label class="flex items-center gap-2 text-sm text-slate-600">
-        <input type="checkbox" name="is_default" value="true" class="rounded border-surface-border text-primary"> {{ _('По умолчанию') }}
+        <input type="checkbox" name="is_default" value="true" class="rounded border-surface-border text-primary" data-testid="field-is_default"> {{ _('По умолчанию') }}
       </label>
-      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="save">{{ _('Сохранить') }}</button>
     </form>
   </details>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
   {% if domains %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm" data-testid="rows">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-4 font-medium">{{ _('Домен') }}</th>
       <th class="py-3 px-4 font-medium">kind</th>
@@ -36,12 +36,12 @@
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for d in domains %}
-      <tr class="hover:bg-slate-50">
-        <td class="py-3 px-4 font-medium text-slate-800">{{ d.domain }}</td>
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ d.id }}">
+        <td class="py-3 px-4 font-medium text-slate-800" data-testid="row-name">{{ d.domain }}</td>
         <td class="py-3 px-4 text-slate-500">{{ d.kind }}</td>
         <td class="py-3 px-4 text-center">{{ '✓' if d.ssl_enabled else '' }}</td>
         <td class="py-3 px-4 text-right">
-          <form method="post" action="/domains/{{ d.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+          <form method="post" action="/domains/{{ d.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="delete">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>
         </td>

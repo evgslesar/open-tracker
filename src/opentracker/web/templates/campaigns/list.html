@@ -5,12 +5,12 @@
 {% block content %}
 <div class="flex items-center justify-between mb-4">
   <p class="text-sm text-slate-500">{{ _('Входящие точки трафика. Каждая кампания содержит потоки (streams) с фильтрами.') }}</p>
-  <a href="/campaigns/new" class="bg-primary hover:bg-primary-dark text-white text-sm px-4 py-2 rounded-lg font-medium">+ {{ _('Создать кампанию') }}</a>
+  <a href="/campaigns/new" class="bg-primary hover:bg-primary-dark text-white text-sm px-4 py-2 rounded-lg font-medium" data-testid="add">+ {{ _('Создать кампанию') }}</a>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
   {% if campaigns %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm" data-testid="rows">
     <thead class="bg-surface">
       <tr class="text-left text-slate-500">
         <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
@@ -21,11 +21,11 @@
     </thead>
     <tbody class="divide-y divide-surface-border">
       {% for c in campaigns %}
-      <tr class="hover:bg-slate-50">
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ c.id }}">
         <td class="py-3 px-4 font-medium text-slate-800">
-          <a href="/campaigns/{{ c.id }}" class="hover:text-primary hover:underline">{{ c.name }}</a>
+          <a href="/campaigns/{{ c.id }}" class="hover:text-primary hover:underline" data-testid="row-name">{{ c.name }}</a>
         </td>
-        <td class="py-3 px-4 num text-slate-500">/click/{{ c.slug }}</td>
+        <td class="py-3 px-4 num text-slate-500" data-testid="row-slug">/click/{{ c.slug }}</td>
         <td class="py-3 px-4 text-center">
           {% if c.is_active %}
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-emerald-50 text-emerald-600">● {{ _('Активна') }}</span>

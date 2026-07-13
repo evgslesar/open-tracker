@@ -30,28 +30,28 @@
 {% endmacro %}
 
 {% block content %}
-<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 flex flex-wrap items-end gap-3 text-sm">
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 flex flex-wrap items-end gap-3 text-sm" data-testid="stats-filters">
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('С') }}</label>
     <input type="date" name="date_from" value="{{ filters.date_from }}"
-           class="rounded-lg border border-surface-border px-2 py-1.5">
+           class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-date_from">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('По') }}</label>
     <input type="date" name="date_to" value="{{ filters.date_to }}"
-           class="rounded-lg border border-surface-border px-2 py-1.5">
+           class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-date_to">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Дата конверсий') }}</label>
-    <select name="date_mode" class="rounded-lg border border-surface-border px-2 py-1.5">
+    <select name="date_mode" class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-date_mode">
       <option value="conversion" {{ 'selected' if filters.date_mode != 'click' }}>{{ _('Postback (conversion log)') }}</option>
       <option value="click" {{ 'selected' if filters.date_mode == 'click' }}>{{ _('Дата клика') }}</option>
     </select>
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Группировка') }}</label>
-    <select name="group_by" class="rounded-lg border border-surface-border px-2 py-1.5">
-      {% set groups = [
+      <select name="group_by" class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-group_by">
+        {% set groups = [
         ('date', _('По дате')),
         ('campaign', _('По кампании')),
         ('stream', _('По потоку')),
@@ -70,16 +70,16 @@
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">Drill-down</label>
-    <select name="drilldown" class="rounded-lg border border-surface-border px-2 py-1.5">
+    <select name="drilldown" class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-drilldown">
       <option value="" {{ 'selected' if not filters.drilldown }}>—</option>
       <option value="campaign,stream,offer" {{ 'selected' if filters.drilldown == 'campaign,stream,offer' }}>
         campaign → stream → offer
       </option>
     </select>
   </div>
-  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
+  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg" data-testid="apply">{{ _('Применить') }}</button>
   <a href="/stats/export.xlsx?date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&group_by={{ filters.group_by }}&date_mode={{ filters.date_mode }}"
-     class="text-primary hover:underline px-2 py-1.5">XLSX</a>
+     class="text-primary hover:underline px-2 py-1.5" data-testid="export-xlsx">XLSX</a>
   <a href="/stats" class="text-slate-500 hover:text-slate-700 px-2 py-1.5">{{ _('Сбросить') }}</a>
 </form>
 
@@ -89,7 +89,7 @@
 </div>
 {% endif %}
 
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6" id="kpiCards" x-data="statsPage()">
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6" id="kpiCards" x-data="statsPage()" data-testid="kpi-cards">
   <template x-for="kpi in kpis" :key="kpi.label">
     <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
       <div class="text-sm text-slate-500" x-text="kpi.label"></div>
@@ -99,26 +99,26 @@
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-  <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="trend-chart">
     <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Динамика') }}</h2>
     <canvas id="trendChart" height="100"></canvas>
   </div>
-  <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <div class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="dist-chart">
     <h2 class="text-sm font-semibold text-slate-700 mb-4">{{ _('Распределение') }}</h2>
     <canvas id="distChart" height="100"></canvas>
   </div>
 </div>
 
-<div class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+<div class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="stats-table">
   <div class="flex items-center justify-between mb-4">
     <h2 class="text-sm font-semibold text-slate-700">
       {% if drilldown_data %}{{ _('Drill-down') }} ({{ drilldown_data.levels | join(' → ') }})
       {% else %}{{ _('Детализация') }}{% endif %}
     </h2>
     <div class="flex gap-2 text-xs">
-      <a href="/api/stats/activity-data?{{ request.url.query }}" class="text-primary hover:underline">JSON</a>
+      <a href="/api/stats/activity-data?{{ request.url.query }}" class="text-primary hover:underline" data-testid="activity-json">JSON</a>
       {% if drilldown_data %}
-      <a href="/api/stats/drilldown?{{ request.url.query }}" class="text-primary hover:underline">Drill JSON</a>
+      <a href="/api/stats/drilldown?{{ request.url.query }}" class="text-primary hover:underline" data-testid="drilldown-json">Drill JSON</a>
       {% endif %}
     </div>
   </div>
@@ -126,7 +126,7 @@
   {% set table_rows = drilldown_data.rows if drilldown_data else chart_data.rows %}
   {% if table_rows %}
   <div class="overflow-x-auto">
-    <table class="w-full text-sm">
+    <table class="w-full text-sm" data-testid="rows">
       <thead>
         <tr class="text-left text-slate-500 border-b border-surface-border">
           <th class="py-2 font-medium">{{ chart_data.row_label if not drilldown_data else _('Группа') }}</th>

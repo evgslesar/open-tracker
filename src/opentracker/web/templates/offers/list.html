@@ -4,22 +4,22 @@
 
 {% block content %}
 <div class="mb-4">
-  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="add">
     <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Создать кампанию') }} / {{ _('Оффер') }}</summary>
-    <form method="post" action="/offers/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <input type="text" name="url" placeholder="{{ _('URL оффера') }} (https://...?sub={subid})" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <input type="number" step="0.01" name="payout_minor" placeholder="{{ _('Выплата') }} (напр. 1.50)" value="0" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <input type="text" name="currency" placeholder="{{ _('Валюта') }}" value="USD" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary"> {{ _('Активна') }}</label>
-      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+    <form method="post" action="/offers/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="offer-form">
+      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-name">
+      <input type="text" name="url" placeholder="{{ _('URL оффера') }} (https://...?sub={subid})" required class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-url">
+      <input type="number" step="0.01" name="payout_minor" placeholder="{{ _('Выплата') }} (напр. 1.50)" value="0" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-payout_minor">
+      <input type="text" name="currency" placeholder="{{ _('Валюта') }}" value="USD" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-currency">
+      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary" data-testid="field-is_active"> {{ _('Активна') }}</label>
+      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="save">{{ _('Сохранить') }}</button>
     </form>
   </details>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
   {% if offers %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm" data-testid="rows">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
       <th class="py-3 px-4 font-medium">{{ _('URL оффера') }}</th>
@@ -32,9 +32,9 @@
     <tbody class="divide-y divide-surface-border">
       {% for o in offers %}
       {% set cap = cap_by_id.get(o.id) %}
-      <tr class="hover:bg-slate-50">
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ o.id }}">
         <td class="py-3 px-4 font-medium text-slate-800">
-          <a href="/offers/{{ o.id }}" class="text-primary hover:underline">{{ o.name }}</a>
+          <a href="/offers/{{ o.id }}" class="text-primary hover:underline" data-testid="row-name">{{ o.name }}</a>
         </td>
         <td class="py-3 px-4 num text-slate-500 truncate max-w-xs">{{ o.url }}</td>
         <td class="py-3 px-4 text-right num">{{ o.payout_minor / 100 }} {{ o.currency }}</td>
@@ -59,11 +59,11 @@
           {% else %}<span class="text-red-500">FAIL</span>{% endif %}
         </td>
         <td class="py-3 px-4 text-right space-x-2">
-          <a href="/offers/{{ o.id }}" class="text-primary hover:text-primary-dark text-xs">{{ _('Редактировать') }}</a>
-          <form method="post" action="/offers/{{ o.id }}/health-check" class="inline">
+          <a href="/offers/{{ o.id }}" class="text-primary hover:text-primary-dark text-xs" data-testid="edit">{{ _('Редактировать') }}</a>
+          <form method="post" action="/offers/{{ o.id }}/health-check" class="inline" data-testid="ping">
             <button class="text-primary hover:text-primary-dark text-xs">Ping</button>
           </form>
-          <form method="post" action="/offers/{{ o.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+          <form method="post" action="/offers/{{ o.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="delete">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>
         </td>

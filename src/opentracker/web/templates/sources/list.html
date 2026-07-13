@@ -33,34 +33,42 @@
   }
 }" x-init="init()">
   <div class="mb-4">
-    <details x-ref="addPanel" class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+    <details x-ref="addPanel" class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="add">
       <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Источник') }}</summary>
-      <form method="post" action="/sources/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <form method="post" action="/sources/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="source-form">
         <input type="text" name="name" x-model="form.name" placeholder="{{ _('Название') }}" required
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm"
+               data-testid="field-name">
         <input type="text" name="source_param" x-model="form.source_param" placeholder="source param"
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm"
+               data-testid="field-source_param">
         <input type="text" name="keyword_param" x-model="form.keyword_param" placeholder="keyword param"
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm"
+               data-testid="field-keyword_param">
         <input type="text" name="creative_param" x-model="form.creative_param" placeholder="creative param"
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm"
+               data-testid="field-creative_param">
         <input type="text" name="sub_id_params" x-model="form.sub_id_params"
                placeholder="sub_id params (sub_id_1, sub_id_2)"
-               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
-        <input type="hidden" name="cost_sync_json" x-model="form.cost_sync_json">
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm"
+               data-testid="field-sub_id_params">
+        <input type="hidden" name="cost_sync_json" x-model="form.cost_sync_json" data-testid="field-cost_sync_json">
         <input type="text" name="api_key" x-model="form.api_key"
                placeholder="{{ _('API-ключ') }} (для cost import)"
-               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm"
+               data-testid="field-api_key">
         <input type="text" name="outgoing_postback_url"
                placeholder="Outgoing S2S URL (?click={external_id}&payout={revenue})"
-               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm font-mono"
+               data-testid="field-outgoing_postback_url">
         <input type="text" name="external_id_param" value="external_id"
                placeholder="external_id param"
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm font-mono"
+               data-testid="field-external_id_param">
         <p class="sm:col-span-2 text-xs text-slate-400" x-show="form.cost_sync_json" x-cloak>
           Cost sync: <span class="num" x-text="form.cost_sync_json"></span>
         </p>
-        <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+        <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="save">{{ _('Сохранить') }}</button>
       </form>
     </details>
   </div>
@@ -82,7 +90,7 @@
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
   {% if sources %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm" data-testid="rows">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
       <th class="py-3 px-4 font-medium">Params</th>
@@ -91,16 +99,16 @@
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for s in sources %}
-      <tr class="hover:bg-slate-50">
-        <td class="py-3 px-4 font-medium text-slate-800">{{ s.name }}</td>
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ s.id }}">
+        <td class="py-3 px-4 font-medium text-slate-800" data-testid="row-name">{{ s.name }}</td>
         <td class="py-3 px-4 num text-slate-500 text-xs">{{ s.source_param }} / {{ s.keyword_param }} / {{ s.creative_param }}</td>
         <td class="py-3 px-4 text-xs">
           {% if s.cost_sync_json %}<span class="text-emerald-600">api</span>
           {% else %}<span class="text-slate-400">manual</span>{% endif %}
         </td>
         <td class="py-3 px-4 text-right space-x-2">
-          <a href="/sources/{{ s.id }}" class="text-primary hover:underline text-xs">{{ _('Редактировать') }}</a>
-          <form method="post" action="/sources/{{ s.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+          <a href="/sources/{{ s.id }}" class="text-primary hover:underline text-xs" data-testid="edit">{{ _('Редактировать') }}</a>
+          <form method="post" action="/sources/{{ s.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="delete">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>
         </td>

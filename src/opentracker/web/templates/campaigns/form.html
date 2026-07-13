@@ -5,7 +5,7 @@
 {% macro field_checkbox(name, label, checked) %}
 <div class="flex items-center gap-2">
   <input type="checkbox" id="{{ name }}" name="{{ name }}" {{ 'checked' if checked else '' }}
-         class="rounded border-surface-border text-primary focus:ring-primary">
+         class="rounded border-surface-border text-primary focus:ring-primary" data-testid="field-{{ name }}">
   <label for="{{ name }}" class="text-sm text-slate-700">{{ label }}</label>
 </div>
 {% endmacro %}
@@ -16,22 +16,22 @@
 </div>
 
 <form method="post" action="{{ '/campaigns/' ~ campaign.id if campaign else '/campaigns/new' }}"
-      class="bg-white rounded-xl shadow-sm border border-surface-border p-6 space-y-5 max-w-3xl">
+      class="bg-white rounded-xl shadow-sm border border-surface-border p-6 space-y-5 max-w-3xl" data-testid="campaign-form">
   <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
     <div>
       <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Название') }}</label>
       <input type="text" name="name" required value="{{ campaign.name if campaign else '' }}"
-             class="w-full rounded-lg border border-surface-border px-3 py-2 focus:ring-2 focus:ring-primary focus:border-primary outline-none">
+             class="w-full rounded-lg border border-surface-border px-3 py-2 focus:ring-2 focus:ring-primary focus:border-primary outline-none" data-testid="field-name">
     </div>
     <div>
       <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Slug') }} ({{ _('URL кампании') }})</label>
       <input type="text" name="slug" value="{{ campaign.slug if campaign else '' }}"
-             class="w-full rounded-lg border border-surface-border px-3 py-2 font-mono text-sm">
+             class="w-full rounded-lg border border-surface-border px-3 py-2 font-mono text-sm" data-testid="field-slug">
       <p class="text-xs text-slate-400 mt-1">/click/{{ campaign.slug if campaign else 'slug' }}</p>
     </div>
     <div>
       <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Источник трафика') }}</label>
-      <select name="traffic_source_id" class="w-full rounded-lg border border-surface-border px-3 py-2">
+      <select name="traffic_source_id" class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-traffic_source_id">
         <option value="">—</option>
         {% for s in sources %}
         <option value="{{ s.id }}" {{ 'selected' if campaign and campaign.traffic_source_id == s.id }}>{{ s.name }}</option>
@@ -40,7 +40,7 @@
     </div>
     <div>
       <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Домен') }}</label>
-      <select name="domain_id" class="w-full rounded-lg border border-surface-border px-3 py-2">
+      <select name="domain_id" class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-domain_id">
         <option value="">—</option>
         {% for d in domains %}
         <option value="{{ d.id }}" {{ 'selected' if campaign and campaign.domain_id == d.id }}>{{ d.domain }}</option>
@@ -49,7 +49,7 @@
     </div>
     <div>
       <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Действие по умолчанию') }}</label>
-      <select name="default_action" class="w-full rounded-lg border border-surface-border px-3 py-2">
+      <select name="default_action" class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-default_action">
         {% for act in ['404','blank','text','redirect'] %}
         <option value="{{ act }}" {{ 'selected' if campaign and campaign.default_action == act }}>{{ act }}</option>
         {% endfor %}
@@ -57,7 +57,7 @@
     </div>
     <div>
       <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Режим уникальности') }}</label>
-      <select name="uniqueness_mode" class="w-full rounded-lg border border-surface-border px-3 py-2">
+      <select name="uniqueness_mode" class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-uniqueness_mode">
         {% for mode in ['cookie','ip','ip_ua','fingerprint'] %}
         <option value="{{ mode }}" {{ 'selected' if campaign and campaign.uniqueness_mode == mode }}>{{ mode }}</option>
         {% endfor %}
@@ -68,12 +68,12 @@
     <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Trafficback URL') }}</label>
     <input type="url" name="trafficback_url" value="{{ campaign.trafficback_url if campaign else '' }}"
            placeholder="https://fallback.example.com/?subid={subid}"
-           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-trafficback_url">
     <p class="text-xs text-slate-400 mt-1">{{ _('Редирект при отсутствии подходящего потока (action=404)') }}</p>
   </div>
   <div>
     <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Заметки') }}</label>
-    <textarea name="notes" rows="2" class="w-full rounded-lg border border-surface-border px-3 py-2">{{ campaign.notes if campaign else '' }}</textarea>
+    <textarea name="notes" rows="2" class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-notes">{{ campaign.notes if campaign else '' }}</textarea>
   </div>
   {{ field_checkbox('is_active', _('Активна ли кампания'), campaign.is_active if campaign else True) }}
   {{ field_checkbox('binding_enabled', _('User binding (стабильный A/B для returning visitor)'), campaign.binding_enabled if campaign else False) }}
@@ -81,15 +81,15 @@
     <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Cookie TTL (часы)') }}</label>
     <input type="number" name="cookie_ttl_hours" min="1" max="8760"
            value="{{ campaign.cookie_ttl_hours if campaign else 24 }}"
-           class="w-full rounded-lg border border-surface-border px-3 py-2">
+           class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-cookie_ttl_hours">
     <p class="text-xs text-slate-400 mt-1">{{ _('Срок жизни привязки visitor → stream/offer') }}</p>
   </div>
 
   <div class="flex gap-3 pt-2">
-    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium">{{ _('Сохранить') }}</button>
+    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium" data-testid="save">{{ _('Сохранить') }}</button>
     {% if campaign %}
     <button type="submit" formaction="/campaigns/{{ campaign.id }}/delete" formmethod="post"
-            class="text-red-600 hover:text-red-700 px-4 py-2 rounded-lg border border-red-200 hover:bg-red-50">{{ _('Удалить') }}</button>
+            class="text-red-600 hover:text-red-700 px-4 py-2 rounded-lg border border-red-200 hover:bg-red-50" data-testid="delete">{{ _('Удалить') }}</button>
     {% endif %}
   </div>
 </form>
@@ -102,7 +102,7 @@
     /click_api/v3?token={{ click_api_token }}&amp;info=1
   </div>
   <form method="post" action="/campaigns/{{ campaign.id }}/regenerate-click-token" class="inline"
-        onsubmit="return confirm('{{ _('Сгенерировать новый token?') }}')">
+        onsubmit="return confirm('{{ _('Сгенерировать новый token?') }}')" data-testid="regenerate-token">
     <button type="submit" class="text-sm text-amber-700 hover:text-amber-900 border border-amber-200 rounded-lg px-3 py-1.5">
       {{ _('Перегенерировать token') }}
     </button>
@@ -117,20 +117,20 @@
     <h2 class="text-sm font-semibold text-slate-700">{{ _('Потоки кампании') }}</h2>
   </div>
 
-  <div class="space-y-3">
+  <div class="space-y-3" data-testid="streams">
     {% for s in streams %}
-    <div class="bg-white rounded-xl shadow-sm border border-surface-border p-4">
+    <div class="bg-white rounded-xl shadow-sm border border-surface-border p-4" data-testid="stream" data-stream-id="{{ s.id }}">
       <div class="flex items-center justify-between">
         <div>
-          <span class="font-medium text-slate-800">{{ s.name }}</span>
+          <span class="font-medium text-slate-800" data-testid="stream-name">{{ s.name }}</span>
           <span class="ml-2 text-xs text-slate-400 num">#{{ s.position }}</span>
           <span class="ml-2 text-xs px-2 py-0.5 rounded-full {{ 'bg-emerald-50 text-emerald-600' if s.is_active else 'bg-slate-100 text-slate-500' }}">{{ s.mode }}</span>
           <span class="ml-1 text-xs px-2 py-0.5 rounded-full bg-violet-50 text-violet-600">{{ s.stream_type or 'regular' }}</span>
         </div>
         <div class="flex gap-2 text-sm">
-          <a href="/streams/{{ s.id }}" class="text-primary hover:underline">{{ _('Редактировать') }}</a>
+          <a href="/streams/{{ s.id }}" class="text-primary hover:underline" data-testid="stream-edit">{{ _('Редактировать') }}</a>
           <form method="post" action="/streams/{{ s.id }}/delete" class="inline"
-                onsubmit="return confirm('{{ _('Удалить') }}?')">
+                onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="stream-delete">
             <button class="text-red-500 hover:text-red-700">{{ _('Удалить') }}</button>
           </form>
         </div>
@@ -146,42 +146,42 @@
   {# Quick add stream #}
   <details class="mt-4 bg-surface rounded-xl border border-surface-border p-4">
     <summary class="cursor-pointer text-sm font-medium text-slate-700">+ {{ _('Создать кампанию') }} / {{ _('Поток') }}</summary>
-    <form method="post" action="/campaigns/{{ campaign.id }}/streams/new" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <form method="post" action="/campaigns/{{ campaign.id }}/streams/new" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="stream-quick-add">
       <input type="text" name="name" placeholder="{{ _('Название') }}" value="Stream {{ streams|length + 1 }}"
-             class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <select name="mode" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+             class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-name">
+      <select name="mode" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-mode">
         <option value="without_rotation">without_rotation</option>
         <option value="weight">weight</option>
         <option value="ab">ab</option>
       </select>
-      <select name="stream_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="stream_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-stream_type">
         <option value="regular">regular</option>
         <option value="forced">forced</option>
         <option value="default">default</option>
       </select>
-      <select name="output_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="output_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-output_type">
         <option value="offer">{{ _('Оффер') }}</option>
         <option value="landing">{{ _('Лендинг') }}</option>
         <option value="action">action</option>
       </select>
-      <select name="offer_id" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="offer_id" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-offer_id">
         <option value="">— {{ _('Оффер') }} —</option>
         {% for o in offers %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}
       </select>
-      <select name="landing_id" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="landing_id" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-landing_id">
         <option value="">— {{ _('Лендинг') }} —</option>
         {% for l in landings %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}
       </select>
-      <select name="redirect_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="redirect_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="qs-redirect_type">
         <option value="http302">HTTP 302</option>
         <option value="http301">HTTP 301</option>
         <option value="meta_refresh">Meta refresh</option>
         <option value="js_redirect">JS redirect</option>
       </select>
       <label class="flex items-center gap-2 text-sm text-slate-600 self-center">
-        <input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary"> {{ _('Активна') }}
+        <input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary" data-testid="qs-is_active"> {{ _('Активна') }}
       </label>
-      <button class="sm:col-span-3 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">+ {{ _('Поток') }}</button>
+      <button class="sm:col-span-3 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="stream-add-submit">+ {{ _('Поток') }}</button>
     </form>
   </details>
 </div>
@@ -194,32 +194,32 @@
   </p>
 
   <form method="post" action="/campaigns/{{ campaign.id }}/simulate"
-        class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-3xl">
+        class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-3xl" data-testid="simulate-form">
     <div>
       <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Страна') }} (ISO)</label>
       <input type="text" name="country" placeholder="RU" maxlength="2"
-             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono uppercase">
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono uppercase" data-testid="field-country">
     </div>
     <div>
       <label class="block text-xs font-medium text-slate-600 mb-1">IP</label>
       <input type="text" name="ip" placeholder="1.2.3.4"
-             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono" data-testid="field-ip">
     </div>
     <div>
       <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Источник') }}</label>
-      <input type="text" name="source" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <input type="text" name="source" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-source">
     </div>
     <div>
       <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Ключевик') }}</label>
-      <input type="text" name="keyword" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <input type="text" name="keyword" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-keyword">
     </div>
     <div class="sm:col-span-2">
       <label class="block text-xs font-medium text-slate-600 mb-1">User-Agent</label>
       <input type="text" name="user_agent" value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120"
-             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono">
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono" data-testid="field-user_agent">
     </div>
     <div class="sm:col-span-2">
-      <button type="submit" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-sm">
+      <button type="submit" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-sm" data-testid="simulate-submit">
         {{ _('Симулировать') }}
       </button>
     </div>

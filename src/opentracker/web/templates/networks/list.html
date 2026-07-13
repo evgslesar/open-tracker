@@ -21,18 +21,18 @@
   }
 }" x-init="init()">
   <div class="mb-4">
-    <details x-ref="addPanel" class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+    <details x-ref="addPanel" class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="add">
       <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Сеть') }}</summary>
-      <form method="post" action="/networks/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <form method="post" action="/networks/new" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="network-form">
         <input type="text" name="name" x-model="form.name" placeholder="{{ _('Название') }}" required
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-name">
         <input type="text" name="offer_url_param" x-model="form.offer_url_param"
                placeholder="{{ _('URL оффера') }} param (sub_id_1)"
-               class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+               class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-offer_url_param">
         <input type="text" name="postback_template" x-model="form.postback_template"
                placeholder="postback template (/postback?click_id=...)"
-               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
-        <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+               class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-postback_template">
+        <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="save">{{ _('Сохранить') }}</button>
       </form>
     </details>
   </div>
@@ -53,7 +53,7 @@
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
   {% if networks %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm" data-testid="rows">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
       <th class="py-3 px-4 font-medium">{{ _('URL оффера') }} param</th>
@@ -62,12 +62,12 @@
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for n in networks %}
-      <tr class="hover:bg-slate-50">
-        <td class="py-3 px-4 font-medium text-slate-800">{{ n.name }}</td>
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ n.id }}">
+        <td class="py-3 px-4 font-medium text-slate-800" data-testid="row-name">{{ n.name }}</td>
         <td class="py-3 px-4 num text-slate-500">{{ n.offer_url_param }}</td>
         <td class="py-3 px-4 num text-slate-400 truncate max-w-xs">{{ n.postback_template or '—' }}</td>
         <td class="py-3 px-4 text-right">
-          <form method="post" action="/networks/{{ n.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+          <form method="post" action="/networks/{{ n.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="delete">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>
         </td>

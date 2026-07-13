@@ -3,10 +3,10 @@
 {% block page_title %}{{ _('Журнал кликов') }}{% endblock %}
 
 {% block content %}
-<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-sm items-end">
+<form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-6 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-sm items-end" data-testid="click-filters">
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Кампания') }}</label>
-    <select name="campaign_id" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+    <select name="campaign_id" class="w-full rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-campaign_id">
       <option value="">—</option>
       {% for c in campaigns %}
       <option value="{{ c.id }}" {{ 'selected' if filters.campaign_id == c.id }}>{{ c.name }}</option>
@@ -16,26 +16,26 @@
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Поток') }} ID</label>
     <input type="number" name="stream_id" value="{{ filters.stream_id or '' }}"
-           class="w-full rounded-lg border border-surface-border px-2 py-1.5 num">
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 num" data-testid="field-stream_id">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">click_id</label>
     <input type="text" name="click_id" value="{{ filters.click_id or '' }}"
-           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs">
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs" data-testid="field-click_id">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">sub_id_1</label>
     <input type="text" name="sub_id" value="{{ filters.sub_id or '' }}"
-           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs">
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 font-mono text-xs" data-testid="field-sub_id">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Страна') }}</label>
     <input type="text" name="country" value="{{ filters.country or '' }}" maxlength="2"
-           class="w-full rounded-lg border border-surface-border px-2 py-1.5 uppercase font-mono">
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5 uppercase font-mono" data-testid="field-country">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Бот') }}</label>
-    <select name="is_bot" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+    <select name="is_bot" class="w-full rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-is_bot">
       <option value="" {{ 'selected' if filters.is_bot is none }}>{{ _('Все') }}</option>
       <option value="0" {{ 'selected' if filters.is_bot == false }}>{{ _('Люди') }}</option>
       <option value="1" {{ 'selected' if filters.is_bot == true }}>{{ _('Боты') }}</option>
@@ -43,7 +43,7 @@
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Уникальные') }}</label>
-    <select name="is_unique" class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+    <select name="is_unique" class="w-full rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-is_unique">
       <option value="" {{ 'selected' if filters.is_unique is none }}>{{ _('Все') }}</option>
       <option value="1" {{ 'selected' if filters.is_unique == true }}>{{ _('Да') }}</option>
       <option value="0" {{ 'selected' if filters.is_unique == false }}>{{ _('Нет') }}</option>
@@ -52,25 +52,25 @@
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Дата от') }}</label>
     <input type="date" name="date_from" value="{{ filters.date_from.isoformat() if filters.date_from else '' }}"
-           class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-date_from">
   </div>
   <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('Дата до') }}</label>
     <input type="date" name="date_to" value="{{ filters.date_to.isoformat() if filters.date_to else '' }}"
-           class="w-full rounded-lg border border-surface-border px-2 py-1.5">
+           class="w-full rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-date_to">
   </div>
   <div class="flex flex-wrap gap-2 col-span-2">
-    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg">{{ _('Применить') }}</button>
-    <a href="/clicks/export.csv?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5">CSV</a>
-    <a href="/clicks/export.xlsx?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5">XLSX</a>
+    <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg" data-testid="apply">{{ _('Применить') }}</button>
+    <a href="/clicks/export.csv?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5" data-testid="export-csv">CSV</a>
+    <a href="/clicks/export.xlsx?{{ export_qs }}" class="text-primary hover:underline px-2 py-1.5" data-testid="export-xlsx">XLSX</a>
   </div>
 </form>
 
-<p class="text-xs text-slate-500 mb-3 num">{{ _('Всего') }}: {{ total }} · {{ _('Страница') }} {{ page }}/{{ total_pages }}</p>
+<p class="text-xs text-slate-500 mb-3 num" data-testid="count">{{ _('Всего') }}: {{ total }} · {{ _('Страница') }} {{ page }}/{{ total_pages }}</p>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-x-auto">
   {% if clicks %}
-  <table class="w-full text-sm min-w-[900px]">
+  <table class="w-full text-sm min-w-[900px]" data-testid="rows">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-3 font-medium">ID</th>
       <th class="py-3 px-3 font-medium">{{ _('Время') }}</th>
@@ -85,7 +85,7 @@
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for c in clicks %}
-      <tr class="hover:bg-slate-50">
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ c.id }}">
         <td class="py-2 px-3 font-mono text-xs text-slate-600" title="{{ c.id }}">{{ c.id[:14] }}…</td>
         <td class="py-2 px-3 num text-slate-500 whitespace-nowrap">{{ c.occurred_at }}</td>
         <td class="py-2 px-3 num">#{{ c.campaign_id }}</td>

@@ -22,6 +22,7 @@ data/
 !data/.gitkeep
 backups/
 uploads/
+screenshots/
 geoip/*.mmdb
 *.db
 *.sqlite

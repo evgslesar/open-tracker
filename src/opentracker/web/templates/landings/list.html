@@ -4,26 +4,26 @@
 
 {% block content %}
 <div class="mb-4">
-  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="add">
     <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Лендинг') }}</summary>
-    <form method="post" action="/landings/new" enctype="multipart/form-data" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <select name="landing_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm">
+    <form method="post" action="/landings/new" enctype="multipart/form-data" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="landing-form">
+      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-name">
+      <select name="landing_type" class="rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-landing_type">
         <option value="redirect">{{ _('Redirect') }}</option>
         <option value="preload">{{ _('Preload') }} ({{ _('прокси без редиректа') }})</option>
         <option value="local">{{ _('Local') }} (ZIP)</option>
       </select>
-      <input type="text" name="url" placeholder="{{ _('URL лендинга') }} (redirect/preload)" class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <input type="file" name="zip_file" accept=".zip" class="sm:col-span-2 text-sm text-slate-600">
-      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary"> {{ _('Активна') }}</label>
-      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+      <input type="text" name="url" placeholder="{{ _('URL лендинга') }} (redirect/preload)" class="sm:col-span-2 rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-url">
+      <input type="file" name="zip_file" accept=".zip" class="sm:col-span-2 text-sm text-slate-600" data-testid="field-zip_file">
+      <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" name="is_active" value="true" checked class="rounded border-surface-border text-primary" data-testid="field-is_active"> {{ _('Активна') }}</label>
+      <button class="sm:col-span-2 bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="save">{{ _('Сохранить') }}</button>
     </form>
   </details>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
   {% if landings %}
-  <table class="w-full text-sm">
+  <table class="w-full text-sm" data-testid="rows">
     <thead class="bg-surface"><tr class="text-left text-slate-500">
       <th class="py-3 px-4 font-medium">{{ _('Название') }}</th>
       <th class="py-3 px-4 font-medium">{{ _('Тип') }}</th>
@@ -34,8 +34,8 @@
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for l in landings %}
-      <tr class="hover:bg-slate-50">
-        <td class="py-3 px-4 font-medium text-slate-800">{{ l.name }}</td>
+      <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ l.id }}">
+        <td class="py-3 px-4 font-medium text-slate-800" data-testid="row-name">{{ l.name }}</td>
         <td class="py-3 px-4 text-xs uppercase text-slate-500">{{ l.landing_type or 'redirect' }}</td>
         <td class="py-3 px-4 num text-slate-500 truncate max-w-xs">{{ l.url }}</td>
         <td class="py-3 px-4 text-center">
@@ -54,10 +54,10 @@
             <button class="text-primary text-xs">ZIP</button>
           </form>
           {% endif %}
-          <form method="post" action="/landings/{{ l.id }}/health-check" class="inline">
+          <form method="post" action="/landings/{{ l.id }}/health-check" class="inline" data-testid="ping">
             <button class="text-primary hover:text-primary-dark text-xs">Ping</button>
           </form>
-          <form method="post" action="/landings/{{ l.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')">
+          <form method="post" action="/landings/{{ l.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="delete">
             <button class="text-red-500 hover:text-red-700 text-xs">{{ _('Удалить') }}</button>
           </form>
         </td>

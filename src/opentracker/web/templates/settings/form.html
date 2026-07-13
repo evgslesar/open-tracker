@@ -3,22 +3,22 @@
 {% block page_title %}{{ _('Настройки') }}{% endblock %}
 
 {% block content %}
-<form method="post" action="/settings" class="bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-2xl space-y-4 mb-6">
+<form method="post" action="/settings" class="bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-2xl space-y-4 mb-6" data-testid="settings-form">
   <div>
     <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Webhook URL (конверсии)') }}</label>
     <input type="url" name="webhook_url" value="{{ webhook_url }}"
            placeholder="https://hooks.example.com/conversion"
-           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-webhook_url">
     <p class="text-xs text-slate-400 mt-1">{{ _('POST JSON при каждой новой конверсии') }}</p>
   </div>
   <div>
     <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Health webhook URL') }}</label>
     <input type="url" name="health_webhook_url" value="{{ health_webhook_url }}"
            placeholder="https://hooks.example.com/health"
-           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-health_webhook_url">
     <p class="text-xs text-slate-400 mt-1">{{ _('POST при падении health-check потока (action=webhook)') }}</p>
   </div>
-  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium">{{ _('Сохранить') }}</button>
+  <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium" data-testid="save">{{ _('Сохранить') }}</button>
 </form>
 
 <div class="bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-3xl mb-6">
@@ -30,11 +30,11 @@
   </div>
 </div>
 
-<div class="bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-3xl">
+<div class="bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-3xl" data-testid="metrics">
   <h2 class="text-sm font-semibold text-slate-700 mb-3">{{ _('Пользовательские метрики') }}</h2>
   <p class="text-xs text-slate-400 mb-4">{{ _('Формулы: #clicks, #unique_clicks, #conversions, #revenue, #cost') }}</p>
   {% if custom_metrics %}
-  <table class="w-full text-sm mb-4">
+  <table class="w-full text-sm mb-4" data-testid="metric-rows">
     <thead><tr class="text-left text-slate-500">
       <th class="py-2">{{ _('Название') }}</th>
       <th class="py-2">{{ _('Формула') }}</th>
@@ -42,12 +42,12 @@
     </tr></thead>
     <tbody class="divide-y divide-surface-border">
       {% for m in custom_metrics %}
-      <tr>
+      <tr data-testid="metric" data-metric-id="{{ m.id }}">
         <td class="py-2">{{ m.label }}{% if m.is_builtin %} <span class="text-xs text-slate-400">builtin</span>{% endif %}</td>
         <td class="py-2 num text-slate-500">{{ m.formula }}</td>
         <td class="py-2 text-right">
           {% if not m.is_builtin %}
-          <form method="post" action="/settings/metrics/{{ m.id }}/delete" class="inline">
+          <form method="post" action="/settings/metrics/{{ m.id }}/delete" class="inline" data-testid="metric-delete">
             <button class="text-red-500 text-xs">{{ _('Удалить') }}</button>
           </form>
           {% endif %}
@@ -57,18 +57,18 @@
     </tbody>
   </table>
   {% endif %}
-  <details>
+  <details data-testid="metric-add">
     <summary class="cursor-pointer text-sm text-primary">+ {{ _('Метрика') }}</summary>
-    <form method="post" action="/settings/metrics/new" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <input type="text" name="slug" placeholder="slug" required class="rounded-lg border px-3 py-2 text-sm">
-      <input type="text" name="label" placeholder="{{ _('Название') }}" required class="rounded-lg border px-3 py-2 text-sm">
-      <input type="text" name="formula" placeholder="#conversions / #unique_clicks * 100" required class="sm:col-span-2 rounded-lg border px-3 py-2 text-sm">
-      <select name="format" class="rounded-lg border px-3 py-2 text-sm">
+    <form method="post" action="/settings/metrics/new" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="metric-add-form">
+      <input type="text" name="slug" placeholder="slug" required class="rounded-lg border px-3 py-2 text-sm" data-testid="field-slug">
+      <input type="text" name="label" placeholder="{{ _('Название') }}" required class="rounded-lg border px-3 py-2 text-sm" data-testid="field-label">
+      <input type="text" name="formula" placeholder="#conversions / #unique_clicks * 100" required class="sm:col-span-2 rounded-lg border px-3 py-2 text-sm" data-testid="field-formula">
+      <select name="format" class="rounded-lg border px-3 py-2 text-sm" data-testid="field-format">
         <option value="number">number</option>
         <option value="percent">percent</option>
         <option value="currency">currency</option>
       </select>
-      <button class="bg-primary text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+      <button class="bg-primary text-white px-4 py-2 rounded-lg text-sm" data-testid="metric-add-submit">{{ _('Сохранить') }}</button>
     </form>
   </details>
 </div>

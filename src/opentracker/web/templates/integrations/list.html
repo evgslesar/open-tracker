@@ -4,21 +4,21 @@
 
 {% block content %}
 <div class="mb-4">
-  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5">
+  <details class="bg-white rounded-xl shadow-sm border border-surface-border p-5" data-testid="add">
     <summary class="cursor-pointer text-sm font-semibold text-slate-700">+ {{ _('Интеграция') }}</summary>
-    <form method="post" action="/integrations/new" class="mt-4 space-y-3 max-w-2xl">
-      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
-      <select name="kind" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+    <form method="post" action="/integrations/new" class="mt-4 space-y-3 max-w-2xl" data-testid="integration-form">
+      <input type="text" name="name" placeholder="{{ _('Название') }}" required class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-name">
+      <select name="kind" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-kind">
         <option value="facebook_capi">Facebook Conversions API</option>
         <option value="google_ads">Google Ads / GA4</option>
         <option value="tiktok">TikTok Events API</option>
       </select>
       <textarea name="config_json" rows="5" placeholder='{"pixel_id":"...","access_token":"..."}'
-                class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono text-xs">{}</textarea>
+                class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono text-xs" data-testid="field-config_json">{}</textarea>
       <p class="text-xs text-slate-400">
         Facebook: pixel_id, access_token · Google: measurement_id, api_secret, conversion_id · TikTok: pixel_code, access_token
       </p>
-      <select name="campaign_id" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm">
+      <select name="campaign_id" class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-campaign_id">
         <option value="">{{ _('Все кампании') }}</option>
         {% for c in campaigns %}
         <option value="{{ c.id }}">{{ c.name }}</option>
@@ -27,8 +27,8 @@
       <p class="text-xs text-slate-400">
         {{ _('Если выбрана кампания, интеграция сработает только для её конверсий') }}
       </p>
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="is_active" value="true" checked> {{ _('Активна') }}</label>
-      <button class="bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm">{{ _('Сохранить') }}</button>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="is_active" value="true" checked data-testid="field-is_active"> {{ _('Активна') }}</label>
+      <button class="bg-primary hover:bg-primary-dark text-white px-4 py-2 rounded-lg text-sm" data-testid="save">{{ _('Сохранить') }}</button>
     </form>
   </details>
 </div>
@@ -37,18 +37,18 @@
   <div class="bg-white rounded-xl shadow-sm border border-surface-border overflow-hidden">
     <div class="px-4 py-3 border-b text-sm font-semibold text-slate-700">{{ _('Интеграции') }}</div>
     {% if integrations %}
-    <table class="w-full text-sm">
+    <table class="w-full text-sm" data-testid="rows">
       <tbody class="divide-y divide-surface-border">
         {% for i in integrations %}
-        <tr class="hover:bg-slate-50">
-          <td class="py-3 px-4">
+        <tr class="hover:bg-slate-50" data-testid="row" data-row-id="{{ i.id }}">
+          <td class="py-3 px-4" data-testid="row-name">
             <div class="font-medium">{{ i.name }}</div>
             <div class="text-xs text-slate-400">
               {{ i.kind }} · {{ i.campaign_name or _('Все кампании') }}
             </div>
           </td>
           <td class="py-3 px-4 text-right">
-            <form method="post" action="/integrations/{{ i.id }}/delete" class="inline" onsubmit="return confirm('?')">
+            <form method="post" action="/integrations/{{ i.id }}/delete" class="inline" onsubmit="return confirm('?')" data-testid="delete">
               <button class="text-red-500 text-xs">{{ _('Удалить') }}</button>
             </form>
           </td>
