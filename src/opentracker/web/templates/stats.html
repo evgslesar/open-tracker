@@ -32,6 +32,15 @@
 {% block content %}
 <form method="get" class="bg-white rounded-xl shadow-sm border border-surface-border p-4 mb-4 flex flex-wrap items-end gap-3 text-sm" data-testid="stats-filters">
   <div>
+    <label class="block text-xs text-slate-500 mb-1">{{ _('Кампания') }}</label>
+    <select name="campaign_id" class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-campaign_id">
+      <option value="">—</option>
+      {% for campaign in campaigns %}
+      <option value="{{ campaign.id }}" {{ 'selected' if filters.campaign_id == campaign.id }}>{{ campaign.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
     <label class="block text-xs text-slate-500 mb-1">{{ _('С') }}</label>
     <input type="date" name="date_from" value="{{ filters.date_from }}"
            class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-date_from">
@@ -78,7 +87,7 @@
     </select>
   </div>
   <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-4 py-1.5 rounded-lg" data-testid="apply">{{ _('Применить') }}</button>
-  <a href="/stats/export.xlsx?date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&group_by={{ filters.group_by }}&date_mode={{ filters.date_mode }}"
+  <a href="/stats/export.xlsx?campaign_id={{ filters.campaign_id or '' }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&group_by={{ filters.group_by }}&date_mode={{ filters.date_mode }}"
      class="text-primary hover:underline px-2 py-1.5" data-testid="export-xlsx">XLSX</a>
   <a href="/stats" class="text-slate-500 hover:text-slate-700 px-2 py-1.5">{{ _('Сбросить') }}</a>
 </form>
@@ -168,31 +177,33 @@ function statsPage() {
 }
 
 const PALETTE = ['#3B82F6','#10B981','#F59E0B','#8B5CF6','#EC4899','#EF4444','#14B8A6','#F97316'];
-const trend = document.getElementById('trendChart');
-if (trend && chartData.trend && chartData.trend.labels && chartData.trend.labels.length) {
-  new Chart(trend, {
-    type: 'line',
-    data: {
-      labels: chartData.trend.labels,
-      datasets: [
-        { label: '{{ _("Клики") }}', data: chartData.trend.clicks, borderColor: '#3B82F6', backgroundColor: 'rgba(59,130,246,.15)', tension: .3, fill: true },
-        { label: '{{ _("Конверсии") }}', data: chartData.trend.conversions, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,.15)', tension: .3, fill: true },
-      ],
-    },
-    options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'top' } } },
-  });
-}
+document.addEventListener('DOMContentLoaded', () => {
+  const trend = document.getElementById('trendChart');
+  if (trend && chartData.trend && chartData.trend.labels && chartData.trend.labels.length) {
+    new Chart(trend, {
+      type: 'line',
+      data: {
+        labels: chartData.trend.labels,
+        datasets: [
+          { label: '{{ _("Клики") }}', data: chartData.trend.clicks, borderColor: '#3B82F6', backgroundColor: 'rgba(59,130,246,.15)', tension: .3, fill: true },
+          { label: '{{ _("Конверсии") }}', data: chartData.trend.conversions, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,.15)', tension: .3, fill: true },
+        ],
+      },
+      options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'top' } } },
+    });
+  }
 
-const dist = document.getElementById('distChart');
-if (dist && chartData.distribution && chartData.distribution.labels && chartData.distribution.labels.length) {
-  new Chart(dist, {
-    type: 'doughnut',
-    data: {
-      labels: chartData.distribution.labels,
-      datasets: [{ data: chartData.distribution.values, backgroundColor: PALETTE }],
-    },
-    options: { responsive: true, plugins: { legend: { position: 'right' } } },
-  });
-}
+  const dist = document.getElementById('distChart');
+  if (dist && chartData.distribution && chartData.distribution.labels && chartData.distribution.labels.length) {
+    new Chart(dist, {
+      type: 'doughnut',
+      data: {
+        labels: chartData.distribution.labels,
+        datasets: [{ data: chartData.distribution.values, backgroundColor: PALETTE }],
+      },
+      options: { responsive: true, plugins: { legend: { position: 'right' } } },
+    });
+  }
+});
 </script>
 {% endblock %}

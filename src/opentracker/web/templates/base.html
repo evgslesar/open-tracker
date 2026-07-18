@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
-  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.15.12/dist/cdn.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -157,7 +157,11 @@
           this.push(msg);
           params.delete('toast');
           const clean = params.toString();
-          window.history.replaceState(null, '', window.location.pathname + (clean ? '?' + clean : ''));
+          window.history.replaceState(
+            null,
+            '',
+            window.location.pathname + (clean ? '?' + clean : '') + window.location.hash
+          );
         }
       },
       push(message) {

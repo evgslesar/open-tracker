@@ -36,7 +36,7 @@
              data-testid="field-payout_minor">
     </div>
     <div class="flex items-center gap-2 pt-6">
-      <input type="checkbox" id="is_active" name="is_active" {{ 'checked' if offer.is_active else '' }}
+      <input type="checkbox" id="is_active" name="is_active" value="true" {{ 'checked' if offer.is_active else '' }}
              class="rounded border-surface-border text-primary focus:ring-primary"
              data-testid="field-is_active">
       <label for="is_active" class="text-sm text-slate-700">{{ _('Активна') }}</label>
@@ -92,7 +92,7 @@
         </select>
       </div>
       <div class="flex items-center gap-2 pt-6">
-        <input type="checkbox" id="allow_upsells" name="allow_upsells" {{ 'checked' if offer.allow_upsells else '' }}
+        <input type="checkbox" id="allow_upsells" name="allow_upsells" value="true" {{ 'checked' if offer.allow_upsells else '' }}
                class="rounded border-surface-border text-primary focus:ring-primary"
                data-testid="field-allow_upsells">
         <label for="allow_upsells" class="text-sm text-slate-700">{{ _('allow_upsells (rebill не в cap)') }}</label>

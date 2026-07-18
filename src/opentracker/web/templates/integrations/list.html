@@ -48,7 +48,7 @@
             </div>
           </td>
           <td class="py-3 px-4 text-right">
-            <form method="post" action="/integrations/{{ i.id }}/delete" class="inline" onsubmit="return confirm('?')" data-testid="delete">
+            <form method="post" action="/integrations/{{ i.id }}/delete" class="inline" onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="delete">
               <button class="text-red-500 text-xs">{{ _('Удалить') }}</button>
             </form>
           </td>

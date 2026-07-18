@@ -62,7 +62,7 @@
   {% else %}
   <div class="text-center py-10 text-slate-400">
     <p class="mb-3">{{ _('Пока нет данных') }}</p>
-    <a href="#" class="text-sm text-primary hover:underline">{{ _('Создать первую кампанию') }}</a>
+    <a href="/campaigns/new" class="text-sm text-primary hover:underline">{{ _('Создать первую кампанию') }}</a>
   </div>
   {% endif %}
 </div>
@@ -71,24 +71,26 @@
 {% block head_extra %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
-const trendData = {{ summary.trend|tojson }};
-const ctx = document.getElementById('trendChart');
-if (ctx && trendData.labels && trendData.labels.length) {
-  new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: trendData.labels,
-      datasets: [
-        { label: '{{ _("Клики") }}', data: trendData.clicks, backgroundColor: '#3B82F6' },
-        { label: '{{ _("Конверсии") }}', data: trendData.conversions, backgroundColor: '#F59E0B' },
-      ],
-    },
-    options: {
-      responsive: true,
-      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-      plugins: { legend: { position: 'top' } },
-    },
-  });
-}
+document.addEventListener('DOMContentLoaded', () => {
+  const trendData = {{ summary.trend|tojson }};
+  const ctx = document.getElementById('trendChart');
+  if (ctx && trendData.labels && trendData.labels.length) {
+    new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: trendData.labels,
+        datasets: [
+          { label: '{{ _("Клики") }}', data: trendData.clicks, backgroundColor: '#3B82F6' },
+          { label: '{{ _("Конверсии") }}', data: trendData.conversions, backgroundColor: '#F59E0B' },
+        ],
+      },
+      options: {
+        responsive: true,
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        plugins: { legend: { position: 'top' } },
+      },
+    });
+  }
+});
 </script>
 {% endblock %}

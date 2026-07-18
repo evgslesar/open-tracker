@@ -8,7 +8,7 @@ from sqlalchemy.engine import Connection
 from starlette.status import (
     HTTP_401_UNAUTHORIZED,
     HTTP_404_NOT_FOUND,
-    HTTP_422_UNPROCESSABLE_ENTITY,
+    HTTP_422_UNPROCESSABLE_CONTENT,
 )
 
 from opentracker.core.context import RequestContext
@@ -152,7 +152,7 @@ def campaign_create(user: ApiUser, request: Request, body: dict):
         raise HTTPException(403, str(exc)) from exc
     required = ("name",)
     if not all(body.get(k) for k in required):
-        raise HTTPException(HTTP_422_UNPROCESSABLE_ENTITY, "name required")
+        raise HTTPException(HTTP_422_UNPROCESSABLE_CONTENT, "name required")
     with transaction(request.app.state.engine) as conn:
         from opentracker.core.click_api import new_click_api_token
 
@@ -243,7 +243,7 @@ def stream_create(user: ApiUser, request: Request, campaign_id: int, body: dict)
     except PermissionDenied as exc:
         raise HTTPException(403, str(exc)) from exc
     if not body.get("name"):
-        raise HTTPException(HTTP_422_UNPROCESSABLE_ENTITY, "name required")
+        raise HTTPException(HTTP_422_UNPROCESSABLE_CONTENT, "name required")
     engine = request.app.state.engine
     with transaction(engine) as conn:
         if _one(conn, "cmp_campaigns", campaign_id) is None:
@@ -352,7 +352,7 @@ def offer_create(user: ApiUser, request: Request, body: dict):
     except PermissionDenied as exc:
         raise HTTPException(403, str(exc)) from exc
     if not body.get("name") or not body.get("url"):
-        raise HTTPException(HTTP_422_UNPROCESSABLE_ENTITY, "name and url required")
+        raise HTTPException(HTTP_422_UNPROCESSABLE_CONTENT, "name and url required")
     engine = request.app.state.engine
     with transaction(engine) as conn:
         offers = _table(conn, "cat_offers")

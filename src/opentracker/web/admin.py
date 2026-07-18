@@ -7,6 +7,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from opentracker.core.context import RequestContext
 from opentracker.core.naming import unique_slug
@@ -47,8 +48,12 @@ def register_admin_routes(app: FastAPI) -> None:
 
 def _toast(path: str, message: str) -> RedirectResponse:
     from urllib.parse import quote
-    sep = "&" if "?" in path else "?"
-    return RedirectResponse(f"{path}{sep}toast={quote(message)}", status_code=303)
+    base, marker, fragment = path.partition("#")
+    sep = "&" if "?" in base else "?"
+    target = f"{base}{sep}toast={quote(message)}"
+    if marker:
+        target = f"{target}#{fragment}"
+    return RedirectResponse(target, status_code=303)
 
 
 def _load_campaign_options(conn: Connection) -> dict:
@@ -254,21 +259,31 @@ def _campaign_routes(app: FastAPI) -> None:
     @app.post("/campaigns/{campaign_id}/delete")
     def campaign_delete(campaign_id: int, context: DeleteContext):
         engine = app.state.engine
-        with transaction(engine) as conn:
-            streams = _table(conn, "cmp_streams")
-            filters = _table(conn, "cmp_stream_filters")
-            for s in conn.execute(
-                select(streams.c.id).where(streams.c.campaign_id == campaign_id)
-            ).all():
-                conn.execute(filters.delete().where(filters.c.stream_id == s._mapping["id"]))
-            conn.execute(streams.delete().where(streams.c.campaign_id == campaign_id))
-            conn.execute(_table(conn, "cmp_campaigns").delete().where(
-                _table(conn, "cmp_campaigns").c.id == campaign_id))
-            from opentracker.core.audit import log_audit
+        try:
+            with transaction(engine) as conn:
+                streams = _table(conn, "cmp_streams")
+                filters = _table(conn, "cmp_stream_filters")
+                for s in conn.execute(
+                    select(streams.c.id).where(streams.c.campaign_id == campaign_id)
+                ).all():
+                    conn.execute(filters.delete().where(filters.c.stream_id == s._mapping["id"]))
+                traffic_logs = _table(conn, "traffic_logs")
+                conn.execute(
+                    traffic_logs.delete().where(traffic_logs.c.campaign_id == campaign_id)
+                )
+                conn.execute(streams.delete().where(streams.c.campaign_id == campaign_id))
+                conn.execute(_table(conn, "cmp_campaigns").delete().where(
+                    _table(conn, "cmp_campaigns").c.id == campaign_id))
+                from opentracker.core.audit import log_audit
 
-            log_audit(
-                conn, user_id=context.user_id, object_type="campaign",
-                object_id=campaign_id, operation="delete",
+                log_audit(
+                    conn, user_id=context.user_id, object_type="campaign",
+                    object_id=campaign_id, operation="delete",
+                )
+        except IntegrityError:
+            return _toast(
+                f"/campaigns/{campaign_id}",
+                "Нельзя удалить кампанию с кликами или конверсиями",
             )
         return _toast("/campaigns", "Кампания удалена")
 
@@ -813,6 +828,15 @@ def _optional_bool_triplet(value: str | None) -> bool | None:
     return None
 
 
+def _optional_int(value: str | int | None) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _click_log_routes(app: FastAPI) -> None:
     PAGE_SIZE = 50
 
@@ -822,8 +846,8 @@ def _click_log_routes(app: FastAPI) -> None:
     ):
         from opentracker.core.click_log import ClickLogFilters
         return ClickLogFilters(
-            campaign_id=campaign_id or None,
-            stream_id=stream_id or None,
+            campaign_id=_optional_int(campaign_id),
+            stream_id=_optional_int(stream_id),
             is_bot=_optional_bool_triplet(is_bot),
             is_unique=_optional_bool_triplet(is_unique),
             country=(country or "").strip().upper() or None,
@@ -863,8 +887,8 @@ def _click_log_routes(app: FastAPI) -> None:
     def clicks_list(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
-        stream_id: int | None = None,
+        campaign_id: str | None = None,
+        stream_id: str | None = None,
         is_bot: str | None = None,
         is_unique: str | None = None,
         country: str | None = None,
@@ -909,8 +933,8 @@ def _click_log_routes(app: FastAPI) -> None:
     def clicks_export_csv(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
-        stream_id: int | None = None,
+        campaign_id: str | None = None,
+        stream_id: str | None = None,
         is_bot: str | None = None,
         is_unique: str | None = None,
         country: str | None = None,
@@ -941,8 +965,8 @@ def _click_log_routes(app: FastAPI) -> None:
     def clicks_export_xlsx(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
-        stream_id: int | None = None,
+        campaign_id: str | None = None,
+        stream_id: str | None = None,
         is_bot: str | None = None,
         is_unique: str | None = None,
         country: str | None = None,
@@ -979,8 +1003,8 @@ def _conversion_log_routes(app: FastAPI) -> None:
     ):
         from opentracker.core.conversion_log import ConversionLogFilters
         return ConversionLogFilters(
-            campaign_id=campaign_id or None,
-            stream_id=stream_id or None,
+            campaign_id=_optional_int(campaign_id),
+            stream_id=_optional_int(stream_id),
             status=(status or "").strip() or None,
             click_id=(click_id or "").strip() or None,
             date_from=_parse_date(date_from),
@@ -1007,8 +1031,8 @@ def _conversion_log_routes(app: FastAPI) -> None:
     def conversions_list(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
-        stream_id: int | None = None,
+        campaign_id: str | None = None,
+        stream_id: str | None = None,
         status: str | None = None,
         click_id: str | None = None,
         date_from: str | None = None,
@@ -1049,8 +1073,8 @@ def _conversion_log_routes(app: FastAPI) -> None:
     def conversions_export_csv(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
-        stream_id: int | None = None,
+        campaign_id: str | None = None,
+        stream_id: str | None = None,
         status: str | None = None,
         click_id: str | None = None,
         date_from: str | None = None,
@@ -1076,8 +1100,8 @@ def _conversion_log_routes(app: FastAPI) -> None:
     def conversions_export_xlsx(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
-        stream_id: int | None = None,
+        campaign_id: str | None = None,
+        stream_id: str | None = None,
         status: str | None = None,
         click_id: str | None = None,
         date_from: str | None = None,

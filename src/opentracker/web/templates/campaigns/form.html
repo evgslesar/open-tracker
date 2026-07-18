@@ -4,7 +4,7 @@
 
 {% macro field_checkbox(name, label, checked) %}
 <div class="flex items-center gap-2">
-  <input type="checkbox" id="{{ name }}" name="{{ name }}" {{ 'checked' if checked else '' }}
+  <input type="checkbox" id="{{ name }}" name="{{ name }}" value="true" {{ 'checked' if checked else '' }}
          class="rounded border-surface-border text-primary focus:ring-primary" data-testid="field-{{ name }}">
   <label for="{{ name }}" class="text-sm text-slate-700">{{ label }}</label>
 </div>
@@ -89,6 +89,7 @@
     <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium" data-testid="save">{{ _('Сохранить') }}</button>
     {% if campaign %}
     <button type="submit" formaction="/campaigns/{{ campaign.id }}/delete" formmethod="post"
+            onclick="return confirm('{{ _('Удалить') }}?')"
             class="text-red-600 hover:text-red-700 px-4 py-2 rounded-lg border border-red-200 hover:bg-red-50" data-testid="delete">{{ _('Удалить') }}</button>
     {% endif %}
   </div>
@@ -228,7 +229,7 @@
   {% if traffic_logs %}
   <div class="space-y-3 max-w-4xl">
     {% for entry in traffic_logs %}
-    <details class="bg-white rounded-xl shadow-sm border border-surface-border p-4" {{ 'open' if loop.first }}>
+    <details class="bg-white rounded-xl shadow-sm border border-surface-border p-4" data-testid="traffic-log-entry" {{ 'open' if loop.first }}>
       <summary class="cursor-pointer text-sm flex flex-wrap items-center gap-2">
         <span class="text-slate-400 num">#{{ entry.id }}</span>
         <span class="text-slate-600">{{ entry.created_at }}</span>

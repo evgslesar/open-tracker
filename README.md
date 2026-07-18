@@ -37,7 +37,7 @@ python -m venv .venv
 pip install -e ".[dev]"
 
 opentracker init-db          # таблицы + admin@example.local / admin
-opentracker seed-demo        # 2 кампании, ~50k кликов за 30 дней
+opentracker seed-demo        # 2 кампании, ~1,2–6 тыс. кликов за 30 дней
 opentracker run --port 8080    # http://127.0.0.1:8080
 ```
 

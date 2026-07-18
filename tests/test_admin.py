@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 
@@ -78,6 +80,51 @@ def test_campaign_delete(client, app):
     cid = _campaign_id(app.state.engine, "edit-me")
     r = client.post(f"/campaigns/{cid}/delete", follow_redirects=False)
     assert r.status_code == 303
+
+
+def test_campaign_delete_after_simulation(client, app):
+    client.post("/campaigns/new", data={
+        "name": "Simulated Delete", "slug": "simulated-delete", "is_active": "true",
+    })
+    cid = _campaign_id(app.state.engine, "simulated-delete")
+    simulated = client.post(
+        f"/campaigns/{cid}/simulate",
+        data={"country": "RU", "source": "test"},
+        follow_redirects=False,
+    )
+    assert simulated.status_code == 303
+    assert "?toast=" in simulated.headers["location"]
+    assert simulated.headers["location"].endswith("#traffic-log")
+
+    deleted = client.post(f"/campaigns/{cid}/delete", follow_redirects=False)
+    assert deleted.status_code == 303
+    assert _campaign_id(app.state.engine, "simulated-delete") is None
+
+
+def test_campaign_with_click_is_not_deleted_or_500(client, app):
+    client.post("/campaigns/new", data={
+        "name": "Protected Campaign", "slug": "protected-campaign", "is_active": "true",
+    })
+    cid = _campaign_id(app.state.engine, "protected-campaign")
+    with transaction(app.state.engine) as conn:
+        clicks = conn.engine._opentracker_metadata.tables["clicks"]
+        conn.execute(clicks.insert().values(
+            id="PROTECTED_CLICK", campaign_id=cid, date=date.today(),
+        ))
+
+    response = client.post(f"/campaigns/{cid}/delete", follow_redirects=False)
+    assert response.status_code == 303
+    assert _campaign_id(app.state.engine, "protected-campaign") == cid
+
+
+def test_log_filters_accept_empty_select_values(client):
+    query = "campaign_id=&stream_id=&status=sale&date_from=&date_to="
+    assert client.get(f"/conversions?{query}").status_code == 200
+
+    click_query = "campaign_id=&stream_id=&country=RU&date_from=&date_to="
+    assert client.get(f"/clicks?{click_query}").status_code == 200
+
+    assert client.get("/stats?campaign_id=&group_by=campaign").status_code == 200
 
 
 # ---------------------------------------------------------------------------

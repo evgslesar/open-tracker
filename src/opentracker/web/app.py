@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
+from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 
 from opentracker.bootstrap import init_engine
@@ -66,6 +67,15 @@ def safe_redirect_path(next_path: str | None) -> str:
     if not next_path or not next_path.startswith("/") or next_path.startswith("//"):
         return "/"
     return next_path
+
+
+def _optional_int(value: str | int | None) -> int | None:
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def toast_redirect(path: str, message: str) -> RedirectResponse:
@@ -578,20 +588,21 @@ def _register_stats_routes(app: FastAPI) -> None:
     def stats(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
+        campaign_id: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
         group_by: str = "date",
         date_mode: str = "conversion",
         drilldown: str | None = None,
     ):
+        selected_campaign_id = _optional_int(campaign_id)
         engine = request.app.state.engine
         from opentracker.core.stats import build_chart_payload, build_drilldown_payload
 
         with transaction(engine) as conn:
             chart_data = build_chart_payload(
                 conn,
-                campaign_id=campaign_id,
+                campaign_id=selected_campaign_id,
                 date_from=date_from,
                 date_to=date_to,
                 group_by=group_by,
@@ -602,11 +613,15 @@ def _register_stats_routes(app: FastAPI) -> None:
                 drilldown_data = build_drilldown_payload(
                     conn,
                     levels=drilldown,
-                    campaign_id=campaign_id,
+                    campaign_id=selected_campaign_id,
                     date_from=date_from,
                     date_to=date_to,
                     date_mode=date_mode,
                 )
+            campaigns_t = _table(conn, "cmp_campaigns")
+            campaigns = list(conn.execute(
+                select(campaigns_t.c.id, campaigns_t.c.name).order_by(campaigns_t.c.name)
+            ).mappings())
         return _render(
             request,
             "stats.html",
@@ -614,8 +629,9 @@ def _register_stats_routes(app: FastAPI) -> None:
             extra={
                 "chart_data": chart_data,
                 "drilldown_data": drilldown_data,
+                "campaigns": campaigns,
                 "filters": {
-                    "campaign_id": campaign_id,
+                    "campaign_id": selected_campaign_id,
                     "date_from": date_from or "",
                     "date_to": date_to or "",
                     "group_by": group_by,
@@ -629,12 +645,13 @@ def _register_stats_routes(app: FastAPI) -> None:
     def stats_export_xlsx(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
+        campaign_id: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
         group_by: str = "date",
         date_mode: str = "conversion",
     ):
+        selected_campaign_id = _optional_int(campaign_id)
         from fastapi.responses import Response
 
         from opentracker.core.export import stats_to_xlsx
@@ -643,7 +660,7 @@ def _register_stats_routes(app: FastAPI) -> None:
         with transaction(engine) as conn:
             data = stats_to_xlsx(
                 conn,
-                campaign_id=campaign_id,
+                campaign_id=selected_campaign_id,
                 date_from=date_from,
                 date_to=date_to,
                 group_by=group_by,
@@ -659,12 +676,13 @@ def _register_stats_routes(app: FastAPI) -> None:
     def stats_json(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
+        campaign_id: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
         group_by: str = "date",
         date_mode: str = "conversion",
     ):
+        selected_campaign_id = _optional_int(campaign_id)
         engine = request.app.state.engine
         from opentracker.core.stats import build_chart_payload
 
@@ -672,7 +690,7 @@ def _register_stats_routes(app: FastAPI) -> None:
             return JSONResponse(
                 build_chart_payload(
                     conn,
-                    campaign_id=campaign_id,
+                    campaign_id=selected_campaign_id,
                     date_from=date_from,
                     date_to=date_to,
                     group_by=group_by,
@@ -684,12 +702,13 @@ def _register_stats_routes(app: FastAPI) -> None:
     def stats_drilldown_json(
         request: Request,
         context: CurrentContext,
-        campaign_id: int | None = None,
+        campaign_id: str | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
         date_mode: str = "conversion",
         levels: str = "campaign,stream,offer",
     ):
+        selected_campaign_id = _optional_int(campaign_id)
         engine = request.app.state.engine
         from opentracker.core.stats import build_drilldown_payload
 
@@ -698,7 +717,7 @@ def _register_stats_routes(app: FastAPI) -> None:
                 build_drilldown_payload(
                     conn,
                     levels=levels,
-                    campaign_id=campaign_id,
+                    campaign_id=selected_campaign_id,
                     date_from=date_from,
                     date_to=date_to,
                     date_mode=date_mode,
