@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import dataclass
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.engine import Connection
@@ -22,7 +23,7 @@ def _table(connection: Connection, name: str):
 # accept the common aliases and normalize them before processing. This mirrors
 # Keitaro's "postback parameters" mapping.
 
-_CLICK_ID_ALIASES = ("subid", "click_id", "clickid", "tid", "sub_id", "sub_id_1")
+_CLICK_ID_ALIASES = ("subid", "click_id", "clickid", "sub_id", "sub_id_1")
 _TID_ALIASES = ("transaction_id", "tid", "tx_id", "order_id", "conversion_id")
 _PAYOUT_ALIASES = ("payout", "cost", "sum", "revenue", "amount", "price")
 _STATUS_ALIASES = ("status", "state", "goal_status")
@@ -47,9 +48,12 @@ _STATUS_MAP = {
 
 def _pick(params: dict[str, str], aliases: tuple[str, ...]) -> str | None:
     for key in aliases:
-        for pkey in (key, key.lower(), key.upper()):
-            if pkey in params:
-                val = params[pkey]
+        if key in params:
+            val = params[key]
+            if val not in (None, ""):
+                return str(val)
+        for pkey, val in params.items():
+            if pkey.casefold() == key.casefold():
                 if val not in (None, ""):
                     return str(val)
     return None
@@ -69,9 +73,14 @@ def parse_postback_params(params: dict[str, str]) -> dict:
 
     payout_raw = _pick(params, _PAYOUT_ALIASES) or "0"
     try:
-        payout = float(payout_raw)
-    except (TypeError, ValueError):
-        payout = 0.0
+        payout = Decimal(payout_raw)
+        if not payout.is_finite():
+            raise InvalidOperation
+        payout_minor = int(
+            (payout * 100).quantize(Decimal("1"), rounding=ROUND_HALF_EVEN)
+        )
+    except (InvalidOperation, ValueError, OverflowError):
+        payout_minor = 0
 
     currency = (_pick(params, _CURRENCY_ALIASES) or "USD").upper()[:3]
 
@@ -79,7 +88,7 @@ def parse_postback_params(params: dict[str, str]) -> dict:
         "click_id": click_id,
         "transaction_id": transaction_id,
         "status": status,
-        "payout_minor": int(round(payout * 100)),
+        "payout_minor": payout_minor,
         "currency": currency,
         # Passthrough for attribution (optional).
         "sub_id_1": _pick(params, ("sub_id_1", "sub1", "aff_sub")),

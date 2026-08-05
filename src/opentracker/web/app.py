@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from html import escape
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -206,7 +207,7 @@ def _register_auth_routes(app: FastAPI) -> None:
     @app.get("/set-locale/{locale}")
     def set_locale(request: Request, locale: str):
         referer = request.headers.get("referer", "/")
-        response = RedirectResponse(referer, status_code=303)
+        response = RedirectResponse(safe_redirect_path(referer), status_code=303)
         set_locale_cookie(response, locale)
         return response
 
@@ -386,14 +387,16 @@ def _click_response(result) -> Response:
     redirect_type = getattr(result, "redirect_type", "http302")
     if result.status == "redirect" and result.target_url:
         if redirect_type == "meta_refresh":
+            target_url = escape(result.target_url, quote=True)
             html = (
                 f'<html><head><meta http-equiv="refresh" '
-                f'content="0;url={result.target_url}"></head></html>'
+                f'content="0;url={target_url}"></head></html>'
             )
             return HTMLResponse(html, status_code=200)
         if redirect_type == "js_redirect":
+            target_url = json.dumps(result.target_url).replace("<", "\\u003c")
             html = (
-                f'<html><body><script>location.href="{result.target_url}";'
+                f'<html><body><script>location.href={target_url};'
                 "</script></body></html>"
             )
             return HTMLResponse(html, status_code=200)
@@ -499,8 +502,12 @@ def _register_lp_routes(app: FastAPI) -> None:
         (source/keyword/creative/sub_id_*).
         """
         from opentracker.core.landings import lp_register_click as _reg
+        from opentracker.core.ratelimit import is_limited
 
         engine = request_app_engine(app)
+        ip = _client_ip(request)
+        if ip and is_limited("lp_register_click", ip, max_hits=120, window_seconds=60):
+            return JSONResponse({"error": "rate_limited"}, status_code=429)
         params = {k: v for k, v in request.query_params.items()}
         ct = request.headers.get("content-type", "")
         if "application/json" in ct:
@@ -517,7 +524,7 @@ def _register_lp_routes(app: FastAPI) -> None:
         with transaction(engine) as conn:
             click_id = _reg(
                 conn, campaign_slug=campaign_slug, params=params,
-                ip=_client_ip(request),
+                ip=ip,
                 user_agent=request.headers.get("user-agent"),
                 accept_language=request.headers.get("accept-language"),
                 referer=request.headers.get("referer"),

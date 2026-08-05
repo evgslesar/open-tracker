@@ -225,6 +225,20 @@ def test_locale_switch_sets_cookie(client):
     assert "lang=en" in r.headers.get("set-cookie", "")
 
 
+def test_locale_switch_rejects_external_referer(client):
+    r = client.get(
+        "/set-locale/en",
+        headers={"Referer": "https://attacker.example/phishing"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"] == "/"
+
+
+def test_locale_switch_normalizes_cookie(client):
+    r = client.get("/set-locale/unsupported", follow_redirects=False)
+    assert "lang=ru" in r.headers.get("set-cookie", "")
+
+
 def test_english_translation_renders(client):
     # Set the cookie then load the dashboard — "Dashboard" is the EN label.
     client.get("/set-locale/en")

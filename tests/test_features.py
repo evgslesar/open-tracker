@@ -95,6 +95,30 @@ def test_meta_refresh_redirect(app):
     assert "offer.example.com" in r.text
 
 
+def test_html_redirects_escape_target_url():
+    from types import SimpleNamespace
+
+    from opentracker.web.app import _click_response
+
+    meta_result = SimpleNamespace(
+        status="redirect",
+        redirect_type="meta_refresh",
+        target_url='https://example.com/" onload="alert(1)',
+    )
+    meta_response = _click_response(meta_result)
+    assert "&quot; onload=&quot;" in meta_response.body.decode()
+    assert '" onload="' not in meta_response.body.decode()
+
+    js_result = SimpleNamespace(
+        status="redirect",
+        redirect_type="js_redirect",
+        target_url="https://example.com/</script><script>alert(1)</script>",
+    )
+    js_response = _click_response(js_result)
+    assert "</script><script>" not in js_response.body.decode()
+    assert "\\u003c/script>" in js_response.body.decode()
+
+
 def test_trafficback_redirect(app):
     from fastapi.testclient import TestClient
 

@@ -137,6 +137,17 @@ def test_lp_register_click_unknown_http_404(app, conn):
     assert r.status_code == 404
 
 
+def test_lp_register_click_rate_limited(app):
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    with patch("opentracker.core.ratelimit.is_limited", return_value=True):
+        with TestClient(app) as client:
+            r = client.post("/lp/register-click?campaign_slug=lp-test")
+    assert r.status_code == 429
+
+
 def test_lp_visit_unknown_click_http_404(app, conn):
     from fastapi.testclient import TestClient
     with TestClient(app) as client:

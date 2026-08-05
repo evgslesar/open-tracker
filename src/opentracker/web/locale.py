@@ -17,7 +17,9 @@ def select_locale(request: Request) -> str:
 
 
 def set_locale_cookie(response: Response, locale: str) -> None:
-    response.set_cookie(_LANG_COOKIE, locale, max_age=60 * 60 * 24 * 365, httponly=False)
+    response.set_cookie(
+        _LANG_COOKIE, normalize_locale(locale), max_age=60 * 60 * 24 * 365, httponly=False
+    )
 
 
 def translator(locale: str):

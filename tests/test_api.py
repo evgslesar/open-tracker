@@ -92,6 +92,31 @@ def test_campaign_create_validates_name(client, token):
     assert r.status_code == 422
 
 
+def test_campaign_delete_with_tracking_data_returns_409(client, token, app):
+    from datetime import date
+
+    from opentracker.db import transaction
+
+    headers = _auth(token)
+    campaign_id = client.post(
+        "/api/v1/campaigns", headers=headers, json={"name": "Protected API Camp"}
+    ).json()["id"]
+    with transaction(app.state.engine) as conn:
+        clicks = conn.engine._opentracker_metadata.tables["clicks"]
+        conn.execute(clicks.insert().values(
+            id="API_PROTECTED_CLICK", campaign_id=campaign_id, date=date.today(),
+        ))
+
+    response = client.delete(f"/api/v1/campaigns/{campaign_id}", headers=headers)
+    assert response.status_code == 409
+
+    with transaction(app.state.engine) as conn:
+        clicks = conn.engine._opentracker_metadata.tables["clicks"]
+        campaigns = conn.engine._opentracker_metadata.tables["cmp_campaigns"]
+        conn.execute(clicks.delete().where(clicks.c.id == "API_PROTECTED_CLICK"))
+        conn.execute(campaigns.delete().where(campaigns.c.id == campaign_id))
+
+
 # ---------------------------------------------------------------------------
 # Streams
 # ---------------------------------------------------------------------------

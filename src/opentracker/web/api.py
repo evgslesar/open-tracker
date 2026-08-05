@@ -5,9 +5,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from sqlalchemy import desc, select
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 from starlette.status import (
     HTTP_401_UNAUTHORIZED,
     HTTP_404_NOT_FOUND,
+    HTTP_409_CONFLICT,
     HTTP_422_UNPROCESSABLE_CONTENT,
 )
 
@@ -207,18 +209,23 @@ def campaign_delete(user: ApiUser, request: Request, campaign_id: int):
     except PermissionDenied as exc:
         raise HTTPException(403, str(exc)) from exc
     engine = request.app.state.engine
-    with transaction(engine) as conn:
-        if _one(conn, "cmp_campaigns", campaign_id) is None:
-            raise HTTPException(HTTP_404_NOT_FOUND, "campaign not found")
-        streams = _table(conn, "cmp_streams")
-        filters = _table(conn, "cmp_stream_filters")
-        for s in conn.execute(
-            select(streams.c.id).where(streams.c.campaign_id == campaign_id)
-        ).all():
-            conn.execute(filters.delete().where(filters.c.stream_id == s._mapping["id"]))
-        conn.execute(streams.delete().where(streams.c.campaign_id == campaign_id))
-        conn.execute(_table(conn, "cmp_campaigns").delete().where(
-            _table(conn, "cmp_campaigns").c.id == campaign_id))
+    try:
+        with transaction(engine) as conn:
+            if _one(conn, "cmp_campaigns", campaign_id) is None:
+                raise HTTPException(HTTP_404_NOT_FOUND, "campaign not found")
+            streams = _table(conn, "cmp_streams")
+            filters = _table(conn, "cmp_stream_filters")
+            for s in conn.execute(
+                select(streams.c.id).where(streams.c.campaign_id == campaign_id)
+            ).all():
+                conn.execute(filters.delete().where(filters.c.stream_id == s._mapping["id"]))
+            conn.execute(streams.delete().where(streams.c.campaign_id == campaign_id))
+            conn.execute(_table(conn, "cmp_campaigns").delete().where(
+                _table(conn, "cmp_campaigns").c.id == campaign_id))
+    except IntegrityError as exc:
+        raise HTTPException(
+            HTTP_409_CONFLICT, "campaign is referenced by existing tracking data"
+        ) from exc
     return {"deleted": campaign_id}
 
 

@@ -77,6 +77,13 @@ def test_parse_tid_alias():
     assert p["transaction_id"] == "TX-9"
 
 
+def test_tid_is_not_used_as_click_id():
+    from opentracker.core.postback import parse_postback_params
+    p = parse_postback_params({"tid": "TX-ONLY"})
+    assert p["click_id"] is None
+    assert p["transaction_id"] == "TX-ONLY"
+
+
 def test_parse_status_collapse():
     from opentracker.core.postback import parse_postback_params
     assert parse_postback_params({"subid": "x", "status": "approved"})["status"] == "sale"
@@ -95,6 +102,20 @@ def test_parse_invalid_payout_becomes_zero():
     from opentracker.core.postback import parse_postback_params
     p = parse_postback_params({"subid": "X", "payout": "not-a-number"})
     assert p["payout_minor"] == 0
+
+
+@pytest.mark.parametrize("payout", ["NaN", "Infinity", "-Infinity", "1e100000"])
+def test_parse_unusable_payout_becomes_zero(payout):
+    from opentracker.core.postback import parse_postback_params
+    p = parse_postback_params({"subid": "X", "payout": payout})
+    assert p["payout_minor"] == 0
+
+
+def test_parse_aliases_are_case_insensitive():
+    from opentracker.core.postback import parse_postback_params
+    p = parse_postback_params({"Click_Id": "ABC", "PayOut": "1.23"})
+    assert p["click_id"] == "ABC"
+    assert p["payout_minor"] == 123
 
 
 # ---------------------------------------------------------------------------
