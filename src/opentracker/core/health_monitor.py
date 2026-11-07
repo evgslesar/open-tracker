@@ -133,7 +133,12 @@ def _apply_stream_action(
     return None
 
 
-def check_offer_health(connection: Connection, offer_id: int) -> HealthCheckResult:
+def check_offer_health(
+    connection: Connection,
+    offer_id: int,
+    *,
+    url_cache: dict[str, tuple[bool, str]] | None = None,
+) -> HealthCheckResult:
     offers = _table(connection, "cat_offers")
     row = connection.execute(
         select(offers).where(offers.c.id == offer_id).limit(1)
@@ -141,7 +146,7 @@ def check_offer_health(connection: Connection, offer_id: int) -> HealthCheckResu
     if row is None:
         return HealthCheckResult("offer", offer_id, "", False, "not_found")
     url = row._mapping["url"]
-    ok, detail = check_url(url)
+    ok, detail = _probe(url, None, url_cache)
     checked_at = utcnow()
     connection.execute(
         offers.update().where(offers.c.id == offer_id).values(
@@ -152,21 +157,20 @@ def check_offer_health(connection: Connection, offer_id: int) -> HealthCheckResu
     return HealthCheckResult("offer", offer_id, url, ok, detail)
 
 
-def check_landing_health(connection: Connection, landing_id: int) -> HealthCheckResult:
+def check_landing_health(
+    connection: Connection,
+    landing_id: int,
+    *,
+    url_cache: dict[str, tuple[bool, str]] | None = None,
+) -> HealthCheckResult:
     landings = _table(connection, "cat_landings")
     row = connection.execute(
         select(landings).where(landings.c.id == landing_id).limit(1)
     ).first()
     if row is None:
         return HealthCheckResult("landing", landing_id, "", False, "not_found")
-    m = row._mapping
-    landing_type = m.get("landing_type") or ("local" if m.get("is_local") else "redirect")
-    if landing_type == "local":
-        ok, detail = check_local_landing(landing_id)
-        url = f"local://landing/{landing_id}"
-    else:
-        url = m["url"]
-        ok, detail = check_url(url)
+    url, local_landing_id = _landing_probe(row._mapping)
+    ok, detail = _probe(url, local_landing_id, url_cache)
     checked_at = utcnow()
     connection.execute(
         landings.update().where(landings.c.id == landing_id).values(
@@ -177,7 +181,19 @@ def check_landing_health(connection: Connection, landing_id: int) -> HealthCheck
     return HealthCheckResult("landing", landing_id, url, ok, detail)
 
 
-def check_stream_health(connection: Connection, stream_id: int) -> HealthCheckResult:
+def check_stream_health(
+    connection: Connection,
+    stream_id: int,
+    *,
+    url_cache: dict[str, tuple[bool, str]] | None = None,
+) -> HealthCheckResult:
+    """Probe every destination a stream can send traffic to.
+
+    The stream is unhealthy only when none of its destinations works (a
+    rotation with one dead offer still converts; per-offer health is tracked
+    by check_offer_health). Streams without any URL (404 / blank / text
+    actions) are reported ok and never trigger the health action.
+    """
     streams = _table(connection, "cmp_streams")
     row = connection.execute(
         select(streams).where(streams.c.id == stream_id).limit(1)
@@ -185,7 +201,7 @@ def check_stream_health(connection: Connection, stream_id: int) -> HealthCheckRe
     if row is None:
         return HealthCheckResult("stream", stream_id, "", False, "not_found")
     m = row._mapping
-    url, ok, detail = _resolve_stream_target_health(connection, m)
+    url, ok, detail = _resolve_stream_target_health(connection, m, url_cache=url_cache)
     checked_at = utcnow()
     connection.execute(
         streams.update().where(streams.c.id == stream_id).values(
@@ -207,54 +223,131 @@ def check_stream_health(connection: Connection, stream_id: int) -> HealthCheckRe
     return HealthCheckResult("stream", stream_id, url, ok, detail, action_taken)
 
 
+def _landing_probe(landing_m) -> tuple[str, int | None]:
+    """Return (url, local_landing_id) for a landing row."""
+    landing_type = landing_m.get("landing_type") or (
+        "local" if landing_m.get("is_local") else "redirect"
+    )
+    if landing_type == "local":
+        return f"local://landing/{landing_m['id']}", landing_m["id"]
+    return landing_m["url"], None
+
+
+def _stream_destinations(connection: Connection, stream_m) -> list[tuple[str, int | None]]:
+    """All (url, local_landing_id) pairs a stream may route to, deduplicated."""
+    offer_ids: list[int] = []
+    landing_ids: list[int] = []
+    if stream_m.get("offer_id"):
+        offer_ids.append(stream_m["offer_id"])
+    if stream_m.get("landing_id"):
+        landing_ids.append(stream_m["landing_id"])
+
+    targets = _table(connection, "cmp_stream_targets")
+    for t in connection.execute(
+        select(targets.c.target_type, targets.c.offer_id, targets.c.landing_id)
+        .where(targets.c.stream_id == stream_m["id"])
+    ).all():
+        if t.target_type == "landing" and t.landing_id:
+            landing_ids.append(t.landing_id)
+        elif t.offer_id:
+            offer_ids.append(t.offer_id)
+
+    if (stream_m.get("output_type") == "group") and stream_m.get("group_id"):
+        items = _table(connection, "cat_group_items")
+        for it in connection.execute(
+            select(items.c.item_type, items.c.offer_id, items.c.landing_id)
+            .where(items.c.group_id == stream_m["group_id"])
+        ).all():
+            if it.item_type == "landing" and it.landing_id:
+                landing_ids.append(it.landing_id)
+            elif it.offer_id:
+                offer_ids.append(it.offer_id)
+
+    destinations: list[tuple[str, int | None]] = []
+    if offer_ids:
+        offers = _table(connection, "cat_offers")
+        for (url,) in connection.execute(
+            select(offers.c.url).where(offers.c.id.in_(set(offer_ids)))
+        ).all():
+            destinations.append((url, None))
+    if landing_ids:
+        landings = _table(connection, "cat_landings")
+        for lrow in connection.execute(
+            select(landings).where(landings.c.id.in_(set(landing_ids)))
+        ).all():
+            destinations.append(_landing_probe(lrow._mapping))
+    if stream_m.get("action_url"):
+        destinations.append((stream_m["action_url"], None))
+
+    seen: set[str] = set()
+    unique: list[tuple[str, int | None]] = []
+    for url, local_id in destinations:
+        if url and url not in seen:
+            seen.add(url)
+            unique.append((url, local_id))
+    return unique
+
+
+def _probe(
+    url: str,
+    local_landing_id: int | None,
+    url_cache: dict[str, tuple[bool, str]] | None,
+) -> tuple[bool, str]:
+    if local_landing_id is not None:
+        return check_local_landing(local_landing_id)
+    if url_cache is not None and url in url_cache:
+        return url_cache[url]
+    result = check_url(url)
+    if url_cache is not None:
+        url_cache[url] = result
+    return result
+
+
 def _resolve_stream_target_health(
     connection: Connection,
     stream_m: dict,
+    *,
+    url_cache: dict[str, tuple[bool, str]] | None = None,
 ) -> tuple[str, bool, str]:
-    if stream_m.get("offer_id"):
-        offers = _table(connection, "cat_offers")
-        row = connection.execute(
-            select(offers.c.url).where(offers.c.id == stream_m["offer_id"]).limit(1)
-        ).first()
-        if row:
-            url = row[0]
-            ok, detail = check_url(url)
-            return url, ok, detail
-    if stream_m.get("landing_id"):
-        landings = _table(connection, "cat_landings")
-        row = connection.execute(
-            select(landings).where(landings.c.id == stream_m["landing_id"]).limit(1)
-        ).first()
-        if row:
-            lm = row._mapping
-            lt = lm.get("landing_type") or ("local" if lm.get("is_local") else "redirect")
-            if lt == "local":
-                ok, detail = check_local_landing(lm["id"])
-                return f"local://landing/{lm['id']}", ok, detail
-            return lm["url"], *check_url(lm["url"])
-    if stream_m.get("action_url"):
-        return stream_m["action_url"], *check_url(stream_m["action_url"])
-    return "", False, "no_checkable_url"
+    destinations = _stream_destinations(connection, stream_m)
+    if not destinations:
+        return "", True, "no_checkable_url"
+    results = [
+        (url, *_probe(url, local_id, url_cache)) for url, local_id in destinations
+    ]
+    failed = [r for r in results if not r[1]]
+    if len(results) == 1:
+        return results[0]
+    if not failed:
+        return results[0][0], True, f"{len(results)}/{len(results)} ok"
+    ok_n = len(results) - len(failed)
+    url, _ok, detail = failed[0]
+    return url, ok_n > 0, f"{ok_n}/{len(results)} ok; {url}: {detail}"
 
 
 def check_all_health(connection: Connection) -> list[HealthCheckResult]:
-    """Run health checks on all active offers, landings, and streams."""
+    """Run health checks on all active offers, landings, and streams.
+
+    URL probes are cached for the run, so a stream pointing at an offer that
+    was just checked does not hit the network again.
+    """
     results: list[HealthCheckResult] = []
+    url_cache: dict[str, tuple[bool, str]] = {}
     offers = _table(connection, "cat_offers")
     for row in connection.execute(
         select(offers.c.id).where(offers.c.is_active.is_(True))
     ).all():
-        results.append(check_offer_health(connection, row[0]))
+        results.append(check_offer_health(connection, row[0], url_cache=url_cache))
     landings = _table(connection, "cat_landings")
     for row in connection.execute(
         select(landings.c.id).where(landings.c.is_active.is_(True))
     ).all():
-        results.append(check_landing_health(connection, row[0]))
+        results.append(check_landing_health(connection, row[0], url_cache=url_cache))
     streams = _table(connection, "cmp_streams")
     for row in connection.execute(
         select(streams.c.id).where(streams.c.is_active.is_(True))
     ).all():
-        results.append(check_stream_health(connection, row[0]))
+        results.append(check_stream_health(connection, row[0], url_cache=url_cache))
     return results
 
 

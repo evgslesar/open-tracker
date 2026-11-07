@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime, time, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.engine import Connection
@@ -23,44 +23,38 @@ class OfferCapInfo:
     timezone: str
 
 
+def _tz(timezone: str | None) -> tzinfo:
+    """Resolve a cap timezone name; unknown / empty names fall back to UTC."""
+    if not timezone or timezone.upper() == "UTC":
+        return UTC
+    try:
+        return ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return UTC
+
+
 def cap_local_date(timezone: str | None) -> date:
     """Today's date in the offer cap timezone."""
-    if not timezone or timezone.upper() == "UTC":
-        return datetime.now(UTC).date()
-    try:
-        tz = ZoneInfo(timezone)
-        return datetime.now(tz).date()
-    except Exception:
-        return datetime.now(UTC).date()
+    return datetime.now(_tz(timezone)).date()
 
 
 def _day_bounds_utc(local_date: date, timezone: str | None) -> tuple[datetime, datetime]:
-    if not timezone or timezone.upper() == "UTC":
-        return (
-            datetime.combine(local_date, time.min),
-            datetime.combine(local_date, time.max),
-        )
-    try:
-        tz = ZoneInfo(timezone)
-    except Exception:
-        return (
-            datetime.combine(local_date, time.min),
-            datetime.combine(local_date, time.max),
-        )
+    """Naive-UTC [start, end] of a cap-local day (DB timestamps are naive UTC)."""
+    tz = _tz(timezone)
     start_local = datetime.combine(local_date, time.min, tzinfo=tz)
     end_local = datetime.combine(local_date, time.max, tzinfo=tz)
-    utc = UTC
     return (
-        start_local.astimezone(utc).replace(tzinfo=None),
-        end_local.astimezone(utc).replace(tzinfo=None),
+        start_local.astimezone(UTC).replace(tzinfo=None),
+        end_local.astimezone(UTC).replace(tzinfo=None),
     )
 
 
 def _load_offer_row(connection: Connection, offer_id: int):
     offers = _table(connection, "cat_offers")
-    return connection.execute(
+    row = connection.execute(
         select(offers).where(offers.c.id == offer_id).limit(1)
     ).first()
+    return row._mapping if row is not None else None
 
 
 def count_daily_conversions(
@@ -88,53 +82,60 @@ def count_daily_conversions(
     ).scalar() or 0
 
 
-def is_offer_at_cap(connection: Connection, offer_id: int) -> bool:
-    row = _load_offer_row(connection, offer_id)
-    if row is None:
-        return False
-    m = row._mapping
-    cap_daily = m.get("cap_daily")
+def _offer_count(connection: Connection, offer_m) -> int:
+    return count_daily_conversions(
+        connection,
+        offer_m["id"],
+        timezone=offer_m.get("cap_timezone"),
+        allow_upsells=bool(offer_m.get("allow_upsells")),
+    )
+
+
+def _row_at_cap(connection: Connection, offer_m) -> bool:
+    cap_daily = offer_m.get("cap_daily")
     if not cap_daily or cap_daily <= 0:
         return False
-    count = count_daily_conversions(
-        connection,
-        offer_id,
-        timezone=m.get("cap_timezone"),
-        allow_upsells=bool(m.get("allow_upsells")),
-    )
-    return count >= cap_daily
+    return _offer_count(connection, offer_m) >= cap_daily
+
+
+def is_offer_at_cap(connection: Connection, offer_id: int) -> bool:
+    offer_m = _load_offer_row(connection, offer_id)
+    return offer_m is not None and _row_at_cap(connection, offer_m)
+
+
+def _available_alternative(connection: Connection, offer_m) -> int | None:
+    """The offer's alternative when it exists and is itself below its cap."""
+    alt = offer_m.get("alternative_offer_id")
+    if not alt or alt == offer_m["id"] or is_offer_at_cap(connection, alt):
+        return None
+    return alt
 
 
 def resolve_capped_offer(connection: Connection, offer_id: int | None) -> int | None:
-    """Return offer_id or its alternative when the daily cap is reached."""
+    """Return offer_id or its alternative when the daily cap is reached.
+
+    A capped offer without a usable alternative is still returned: a single
+    offer stream has nowhere else to send the visitor.
+    """
     if offer_id is None:
         return None
-    if not is_offer_at_cap(connection, offer_id):
+    offer_m = _load_offer_row(connection, offer_id)
+    if offer_m is None or not _row_at_cap(connection, offer_m):
         return offer_id
-    row = _load_offer_row(connection, offer_id)
-    if row is None:
-        return offer_id
-    alt = row._mapping.get("alternative_offer_id")
-    return alt if alt else offer_id
+    return _available_alternative(connection, offer_m) or offer_id
 
 
 def offer_cap_info(connection: Connection, offer_id: int) -> OfferCapInfo:
     """Cap snapshot for admin UI indicators."""
-    row = _load_offer_row(connection, offer_id)
-    if row is None:
+    offer_m = _load_offer_row(connection, offer_id)
+    if offer_m is None:
         return OfferCapInfo(offer_id, None, 0, "none", None, "UTC")
-    m = row._mapping
-    cap_daily = m.get("cap_daily")
-    tz = m.get("cap_timezone") or "UTC"
-    alt = m.get("alternative_offer_id")
+    cap_daily = offer_m.get("cap_daily")
+    tz = offer_m.get("cap_timezone") or "UTC"
+    alt = offer_m.get("alternative_offer_id")
     if not cap_daily or cap_daily <= 0:
         return OfferCapInfo(offer_id, None, 0, "none", alt, tz)
-    count = count_daily_conversions(
-        connection,
-        offer_id,
-        timezone=tz,
-        allow_upsells=bool(m.get("allow_upsells")),
-    )
+    count = _offer_count(connection, offer_m)
     if count >= cap_daily:
         state = "full"
     elif count >= max(1, int(cap_daily * 0.8)):
@@ -151,14 +152,11 @@ def filter_capped_targets(connection: Connection, targets: list[dict]) -> list[d
         if target.get("target_type") != "offer" or not target.get("offer_id"):
             result.append(target)
             continue
-        oid = target["offer_id"]
-        if not is_offer_at_cap(connection, oid):
+        offer_m = _load_offer_row(connection, target["offer_id"])
+        if offer_m is None or not _row_at_cap(connection, offer_m):
             result.append(target)
             continue
-        row = _load_offer_row(connection, oid)
-        alt = row._mapping.get("alternative_offer_id") if row else None
-        if alt and not is_offer_at_cap(connection, alt):
-            swapped = dict(target)
-            swapped["offer_id"] = alt
-            result.append(swapped)
+        alt = _available_alternative(connection, offer_m)
+        if alt:
+            result.append({**target, "offer_id": alt})
     return result

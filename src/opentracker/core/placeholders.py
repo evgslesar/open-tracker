@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import random
 import re
 from datetime import datetime
@@ -54,6 +55,45 @@ def _str(value) -> str:
     if value is None:
         return ""
     return str(value)
+
+
+_CLICK_ROW_FIELDS = (
+    "campaign_id", "stream_id", "offer_id", "landing_id",
+    "source", "keyword", "creative", "sub_id_1", "sub_id_2", "sub_id_3",
+)
+_CLICK_BLOB_FIELDS = (
+    ("geo_json", ("country", "region", "city")),
+    ("device_json", ("browser", "os", "device_type")),
+)
+
+
+def _json_dict(raw) -> dict:
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def context_from_click_row(click_m) -> dict:
+    """Rebuild the placeholder context from a persisted `clicks` row.
+
+    Shared by LP API, landing serving and outgoing postbacks so every place
+    that re-renders macros after the click sees the same values.
+    """
+    ctx: dict = {field: click_m.get(field) for field in _CLICK_ROW_FIELDS}
+    ctx["external_id"] = click_m.get("external_id") or ""
+    ctx.update(_json_dict(click_m.get("sub_ids_json")))
+    for blob_key, fields in _CLICK_BLOB_FIELDS:
+        data = _json_dict(click_m.get(blob_key))
+        for field in fields:
+            if field in data:
+                ctx[field] = data[field]
+    return ctx
 
 
 def substitute(

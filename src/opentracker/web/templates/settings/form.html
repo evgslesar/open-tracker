@@ -18,6 +18,12 @@
            class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-health_webhook_url">
     <p class="text-xs text-slate-400 mt-1">{{ _('POST при падении health-check потока (action=webhook)') }}</p>
   </div>
+  <div>
+    <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Секрет постбека') }}</label>
+    <input type="text" name="postback_secret" value="{{ postback_secret }}" autocomplete="off"
+           class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm font-mono" data-testid="field-postback_secret">
+    <p class="text-xs text-slate-400 mt-1">{{ _('Если задан, /postback и /pixel.gif принимают только запросы с ?key=секрет') }}</p>
+  </div>
   <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium" data-testid="save">{{ _('Сохранить') }}</button>
 </form>
 

@@ -249,13 +249,20 @@ def import_costs(
         return {"ok": False, "error": "fetch_failed", "detail": str(exc)}
 
     rows = _extract_cost_rows(data, cost_sync)
-    applied = 0
+    # Sum per (campaign, day) first: sources often split a day by zone/creative,
+    # and update_campaign_costs() sets (not adds) the day's total.
+    own_campaigns = _source_campaign_ids(connection, source_id)
+    daily: dict[tuple[int, str], int] = {}
     for row in rows:
-        campaign_id = row.get("campaign_id")
+        campaign_id = _to_int(row.get("campaign_id"))
         cost_minor = _to_minor(row.get("cost_sync_cost"))
         date_ = row.get("date")
-        if campaign_id and date_ and cost_minor:
-            _apply_cost(connection, campaign_id=campaign_id, date_=date_, cost_minor=cost_minor)
+        if campaign_id in own_campaigns and date_ and cost_minor:
+            key = (campaign_id, str(date_)[:10])
+            daily[key] = daily.get(key, 0) + cost_minor
+    applied = 0
+    for (campaign_id, date_), cost_minor in daily.items():
+        if _apply_cost(connection, campaign_id=campaign_id, date_=date_, cost_minor=cost_minor):
             applied += 1
     return {"ok": True, "rows_fetched": len(rows), "applied": applied}
 
@@ -309,25 +316,37 @@ def _to_minor(value: Any) -> int:
         return 0
 
 
-def _apply_cost(connection: Connection, *, campaign_id: int, date_, cost_minor: int) -> None:
-    """Distribute cost onto the matching stats_clicks_daily row(s) for the day.
+def _to_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
-    We add the imported cost to whichever daily-total row exists for the
-    campaign+date (weighted streams share it proportionally to clicks). This
-    keeps ROI live without needing per-click cost attribution from the API.
+
+def _source_campaign_ids(connection: Connection, source_id: int) -> set[int]:
+    """Campaigns attached to the source — imported rows may only touch these."""
+    campaigns = _table(connection, "cmp_campaigns")
+    return {
+        r[0] for r in connection.execute(
+            select(campaigns.c.id).where(campaigns.c.traffic_source_id == source_id)
+        ).all()
+    }
+
+
+def _apply_cost(connection: Connection, *, campaign_id: int, date_, cost_minor: int) -> bool:
+    """Set a campaign's spend for one day, spread over that day's clicks.
+
+    Delegates to costs.update_campaign_costs(), which overwrites (so a
+    re-import of the same day does not double the spend) and writes to
+    clicks.cost_minor, where every report reads cost from.
     """
-    totals = _table(connection, "stats_clicks_daily")
-    rows = connection.execute(
-        select(totals.c.id, totals.c.clicks).where(
-            (totals.c.campaign_id == campaign_id) & (totals.c.date == date_)
-        )
-    ).all()
-    total_clicks = sum(r._mapping["clicks"] for r in rows) or 1
-    for row in rows:
-        m = row._mapping
-        share = (m["clicks"] / total_clicks) * cost_minor
-        connection.execute(
-            totals.update().where(totals.c.id == m["id"]).values(
-                cost_minor=totals.c.cost_minor + int(round(share))
-            )
-        )
+    from opentracker.core.costs import update_campaign_costs
+
+    result = update_campaign_costs(
+        connection,
+        campaign_id=campaign_id,
+        date_from=date_,
+        date_to=date_,
+        total_cost_minor=cost_minor,
+    )
+    return bool(result.get("ok"))

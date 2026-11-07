@@ -34,7 +34,7 @@ python -m venv .venv
 # Windows (Git Bash):    source .venv/Scripts/activate
 # Linux/macOS:           source .venv/bin/activate
 
-pip install -e ".[dev]"
+
 
 opentracker init-db          # таблицы + admin@example.local / admin
 opentracker seed-demo        # 2 кампании, ~1,2–6 тыс. кликов за 30 дней
@@ -135,7 +135,7 @@ opentracker compile-translations
 opentracker run --reload --port 8080
 ```
 
-**Тесты:** `tests/conftest.py` создаёт отдельный SQLite-файл на модуль (`data/test_<module>.db`). Запись — через короткие транзакции, чтобы `TestClient` видел зафиксированные данные.
+**Тесты:** `tests/conftest.py` созpip install -e ".[dev]"даёт отдельный SQLite-файл на модуль (`data/test_<module>.db`). Запись — через короткие транзакции, чтобы `TestClient` видел зафиксированные данные.
 
 **i18n:** исходные строки в шаблонах — русские; `{{ _('...') }}` в Jinja2. Локаль: cookie `lang` → `Accept-Language` → default.
 

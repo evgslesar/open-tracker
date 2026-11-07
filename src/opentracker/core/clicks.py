@@ -222,6 +222,8 @@ def enrich_uniqueness_context(
 def _resolve_or_create_visitor(
     connection: Connection,
     *,
+    click_id: str,
+    campaign_id: int,
     ip: str | None,
     user_agent: str | None,
     cookie_hash: str | None,
@@ -230,59 +232,104 @@ def _resolve_or_create_visitor(
 ) -> tuple[str | None, bool]:
     """Return (visitor_id, is_unique) for the click.
 
-    A visitor is the low-level device/network identity, resolved by ip+ua_hash
-    (independent of uniqueness_mode). uniqueness_mode then decides whether THIS
-    click counts as unique for reporting:
-      - cookie:     unique when cookie_hash is new (or absent on first hit)
-      - ip / ip_ua: unique when no prior visitor shares the same ip[+ua]
-      - fingerprint: same as ip_ua
+    A visitor is resolved by the ``ot_visitor`` cookie first, then by ip+ua_hash
+    (the natural device key). Uniqueness is scoped to the campaign (industry
+    convention: a visitor is unique once per campaign) and uniqueness_mode
+    decides which identity counts:
+      - cookie:      unique when no earlier click in the campaign carried this cookie
+      - ip:          unique when no earlier click in the campaign came from this ip
+      - ip_ua / fingerprint: unique when this ip+ua device has not clicked the campaign
+
+    The visitor row stores the cookie value the browser will hold after this
+    click: the incoming cookie, or the new click_id when the web layer is about
+    to set ``ot_visitor=<click_id>``.
     """
     visitors = _table(connection, "visitors")
     ua_hash = _ua_hash(user_agent, ip)
 
-    # Always resolve the visitor by ip+ua (the natural device key).
-    existing = None
+    by_cookie = None
+    if cookie_hash:
+        by_cookie = connection.execute(
+            select(visitors.c.id).where(visitors.c.cookie_hash == cookie_hash).limit(1)
+        ).first()
+    by_device = None
     if ip:
-        existing = connection.execute(
-            select(visitors.c.id, visitors.c.cookie_hash).where(
+        by_device = connection.execute(
+            select(visitors.c.id).where(
                 (visitors.c.ip == ip) & (visitors.c.ua_hash == ua_hash)
             ).limit(1)
         ).first()
 
+    is_unique = _is_unique_click(
+        connection,
+        uniqueness_mode,
+        campaign_id=campaign_id,
+        ip=ip,
+        cookie_visitor_id=by_cookie[0] if by_cookie else None,
+        device_visitor_id=by_device[0] if by_device else None,
+    )
+
+    existing = by_cookie or by_device
     if existing:
-        visitor_id = existing._mapping["id"]
-        # Update cookie if we now have one and didn't before.
+        visitor_id = existing[0]
         update_values: dict[str, Any] = {
             "last_seen_at": utcnow(),
             "click_count": visitors.c.click_count + 1,
         }
-        if cookie_hash and not existing._mapping["cookie_hash"]:
-            update_values["cookie_hash"] = cookie_hash
+        if by_cookie is None:
+            # Matched by device only: remember the cookie the browser now holds.
+            update_values["cookie_hash"] = cookie_hash or click_id
         connection.execute(
             visitors.update().where(visitors.c.id == visitor_id).values(**update_values)
         )
-        is_unique = _is_unique_click(uniqueness_mode, cookie_hash, existing._mapping["cookie_hash"])
         return visitor_id, is_unique
 
-    # Brand-new visitor -> always unique.
     visitor_id = secrets.token_urlsafe(16)[:_CLICK_ID_LEN]
     connection.execute(visitors.insert().values(
         id=visitor_id,
-        ip=ip, ua_hash=ua_hash, cookie_hash=cookie_hash, country=country,
+        ip=ip, ua_hash=ua_hash, cookie_hash=cookie_hash or click_id, country=country,
         click_count=1,
     ))
-    return visitor_id, True
+    return visitor_id, is_unique
+
+
+def _campaign_has_click(connection: Connection, campaign_id: int, condition) -> bool:
+    clicks = _table(connection, "clicks")
+    row = connection.execute(
+        select(clicks.c.id)
+        .where((clicks.c.campaign_id == campaign_id) & condition)
+        .limit(1)
+    ).first()
+    return row is not None
 
 
 def _is_unique_click(
-    mode: str, cookie_hash: str | None, prev_cookie_hash: str | None
+    connection: Connection,
+    mode: str,
+    *,
+    campaign_id: int,
+    ip: str | None,
+    cookie_visitor_id: str | None,
+    device_visitor_id: str | None,
 ) -> bool:
-    """Decide whether a repeat visitor's click is unique under the campaign mode."""
+    """Decide whether this click is unique within the campaign under ``mode``."""
+    clicks = _table(connection, "clicks")
     if mode == "cookie":
-        # Unique if the visitor has no prior cookie OR this cookie differs.
-        return not prev_cookie_hash or (cookie_hash != prev_cookie_hash)
-    # ip / ip_ua / fingerprint: a returning visitor is never unique.
-    return False
+        if cookie_visitor_id is None:
+            return True
+        return not _campaign_has_click(
+            connection, campaign_id, clicks.c.visitor_id == cookie_visitor_id
+        )
+    if mode == "ip":
+        if not ip:
+            return True
+        return not _campaign_has_click(connection, campaign_id, clicks.c.ip == ip)
+    # ip_ua / fingerprint
+    if device_visitor_id is None:
+        return True
+    return not _campaign_has_click(
+        connection, campaign_id, clicks.c.visitor_id == device_visitor_id
+    )
 
 
 def record_click(
@@ -303,6 +350,8 @@ def record_click(
 
     visitor_id, is_unique = _resolve_or_create_visitor(
         connection,
+        click_id=click_id,
+        campaign_id=campaign_id,
         ip=context.get("ip"),
         user_agent=context.get("ua"),
         cookie_hash=context.get("cookie_hash"),

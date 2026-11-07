@@ -349,3 +349,255 @@ msgstr "Всего"
 
 msgid "Страница"
 msgstr "Страница"
+
+msgid "Alternative"
+msgstr "Alternative"
+
+msgid "Alternative offer"
+msgstr "Alternative offer"
+
+msgid "CPC/CPA — сумма за клик/конверсию, RevShare — процент от выплаты"
+msgstr "CPC/CPA — сумма за клик/конверсию, RevShare — процент от выплаты"
+
+msgid "Click API v3"
+msgstr "Click API v3"
+
+msgid "Conversion Cap"
+msgstr "Conversion Cap"
+
+msgid "Cookie TTL (часы)"
+msgstr "Cookie TTL (часы)"
+
+msgid "Drill-down"
+msgstr "Drill-down"
+
+msgid "External ID param"
+msgstr "External ID param"
+
+msgid "Health webhook URL"
+msgstr "Health webhook URL"
+
+msgid "Local"
+msgstr "Local"
+
+msgid "Outgoing S2S postback"
+msgstr "Outgoing S2S postback"
+
+msgid "POST JSON при каждой новой конверсии"
+msgstr "POST JSON при каждой новой конверсии"
+
+msgid "POST при падении health-check потока (action=webhook)"
+msgstr "POST при падении health-check потока (action=webhook)"
+
+msgid "Postback (conversion log)"
+msgstr "Postback (conversion log)"
+
+msgid "Preload"
+msgstr "Preload"
+
+msgid "Redirect"
+msgstr "Redirect"
+
+msgid "Server-side ingest без 302 через трекер (KClient-аналог)"
+msgstr "Server-side ingest без 302 через трекер (KClient-аналог)"
+
+msgid "Timezone"
+msgstr "Timezone"
+
+msgid "Trafficback URL"
+msgstr "Trafficback URL"
+
+msgid "URL шаблон"
+msgstr "URL шаблон"
+
+msgid "User binding (стабильный A/B для returning visitor)"
+msgstr "User binding (стабильный A/B для returning visitor)"
+
+msgid "Webhook URL (конверсии)"
+msgstr "Webhook URL (конверсии)"
+
+msgid "allow_upsells (rebill не в cap)"
+msgstr "allow_upsells (rebill не в cap)"
+
+msgid "cap достигнут"
+msgstr "cap достигнут"
+
+msgid "Авто (параметр cost в URL)"
+msgstr "Авто (параметр cost в URL)"
+
+msgid "Бот"
+msgstr "Бот"
+
+msgid "Боты"
+msgstr "Боты"
+
+msgid "Время"
+msgstr "Время"
+
+msgid "Все"
+msgstr "Все"
+
+msgid "Все кампании"
+msgstr "Все кампании"
+
+msgid "Да"
+msgstr "Да"
+
+msgid "Дата клика"
+msgstr "Дата клика"
+
+msgid "Дата конверсий"
+msgstr "Дата конверсий"
+
+msgid "Дневной лимит конверсий"
+msgstr "Дневной лимит конверсий"
+
+msgid "Если выбрана кампания, интеграция сработает только для её конверсий"
+msgstr "Если выбрана кампания, интеграция сработает только для её конверсий"
+
+msgid "Если задан, /postback и /pixel.gif принимают только запросы с ?key=секрет"
+msgstr "Если задан, /postback и /pixel.gif принимают только запросы с ?key=секрет"
+
+msgid "Журнал кликов"
+msgstr "Журнал кликов"
+
+msgid "Записей пока нет"
+msgstr "Записей пока нет"
+
+msgid "Значение стоимости"
+msgstr "Значение стоимости"
+
+msgid "Имя параметра click ID источника в URL кампании"
+msgstr "Имя параметра click ID источника в URL кампании"
+
+msgid "Интеграция"
+msgstr "Интеграция"
+
+msgid "Источник"
+msgstr "Источник"
+
+msgid "Ключевик"
+msgstr "Ключевик"
+
+msgid "Лог outgoing postback"
+msgstr "Лог outgoing postback"
+
+msgid "Логика AND: должны совпасть все условия."
+msgstr "Логика AND: должны совпасть все условия."
+
+msgid "Логика OR: достаточно одного совпадения."
+msgstr "Логика OR: достаточно одного совпадения."
+
+msgid "Логика фильтров"
+msgstr "Логика фильтров"
+
+msgid "Люди"
+msgstr "Люди"
+
+msgid "Метрика"
+msgstr "Метрика"
+
+msgid "Модель стоимости"
+msgstr "Модель стоимости"
+
+msgid "Настройки"
+msgstr "Настройки"
+
+msgid "Нет"
+msgstr "Нет"
+
+msgid "Нет (ручное обновление / импорт)"
+msgstr "Нет (ручное обновление / импорт)"
+
+msgid "Обновить расходы"
+msgstr "Обновить расходы"
+
+msgid "Общая сумма распределяется поровну по кликам периода и заменяет прежний расход"
+msgstr "Общая сумма распределяется поровну по кликам периода и заменяет прежний расход"
+
+msgid "Перегенерировать token"
+msgstr "Перегенерировать token"
+
+msgid "По городу"
+msgstr "По городу"
+
+msgid "По креативу"
+msgstr "По креативу"
+
+msgid "По лендингу"
+msgstr "По лендингу"
+
+msgid "По провайдеру"
+msgstr "По провайдеру"
+
+msgid "По региону"
+msgstr "По региону"
+
+msgid "По умолчанию"
+msgstr "По умолчанию"
+
+msgid "По часу"
+msgstr "По часу"
+
+msgid "По языку"
+msgstr "По языку"
+
+msgid "Пользовательские метрики"
+msgstr "Пользовательские метрики"
+
+msgid "Прибыль"
+msgstr "Прибыль"
+
+msgid "Пусто = sale, lead, rebill"
+msgstr "Пусто = sale, lead, rebill"
+
+msgid "Расход"
+msgstr "Расход"
+
+msgid "Редирект при отсутствии подходящего потока (action=404)"
+msgstr "Редирект при отсутствии подходящего потока (action=404)"
+
+msgid "Сгенерировать новый token?"
+msgstr "Сгенерировать новый token?"
+
+msgid "Секрет постбека"
+msgstr "Секрет постбека"
+
+msgid "Срок жизни привязки visitor → stream/offer"
+msgstr "Срок жизни привязки visitor → stream/offer"
+
+msgid "Статусы"
+msgstr "Статусы"
+
+msgid "Страна"
+msgstr "Страна"
+
+msgid "Сумма"
+msgstr "Сумма"
+
+msgid "Тип"
+msgstr "Тип"
+
+msgid "Типы конверсий"
+msgstr "Типы конверсий"
+
+msgid "Формула"
+msgstr "Формула"
+
+msgid "Формулы: #clicks, #unique_clicks, #conversions, #revenue, #cost"
+msgstr "Формулы: #clicks, #unique_clicks, #conversions, #revenue, #cost"
+
+msgid "без лимита"
+msgstr "без лимита"
+
+msgid "все условия"
+msgstr "все условия"
+
+msgid "заполняет форму выше"
+msgstr "заполняет форму выше"
+
+msgid "любое условие"
+msgstr "любое условие"
+
+msgid "прокси без редиректа"
+msgstr "прокси без редиректа"

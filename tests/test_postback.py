@@ -240,3 +240,134 @@ def test_pixel_route_returns_gif(app, conn):
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/gif"
     assert len(r.content) > 0
+
+
+# ---------------------------------------------------------------------------
+# Status updates (lead -> sale, sale -> reject, payout corrections)
+# ---------------------------------------------------------------------------
+
+def _totals_by_status(engine) -> dict[str, tuple[int, int]]:
+    from opentracker.db import transaction
+    with transaction(engine) as c:
+        t = c.engine._opentracker_metadata.tables["stats_conversions_daily"]
+        return {
+            r.status: (r.conversions, r.revenue_minor)
+            for r in c.execute(select(t.c.status, t.c.conversions, t.c.revenue_minor))
+        }
+
+
+def test_parse_hold_statuses_are_leads():
+    from opentracker.core.postback import parse_postback_params
+    for raw in ("hold", "on_hold", "processing"):
+        assert parse_postback_params({"subid": "x", "status": raw})["status"] == "lead"
+
+
+def test_status_update_moves_totals(app, conn):
+    from opentracker.core.postback import process_postback
+    _run(conn, _seed_click)
+    first = _run(conn, lambda c: process_postback(
+        c, {"click_id": "CLICK_1", "tid": "U1", "status": "pending", "payout": "8"},
+    ))
+    res = _run(conn, lambda c: process_postback(
+        c, {"click_id": "CLICK_1", "tid": "U1", "status": "approved"},
+    ))
+    assert res.reason == "updated"
+    assert res.created is False
+    assert res.conversion_id == first.conversion_id
+    totals = _totals_by_status(conn)
+    assert totals["lead"] == (0, 0)
+    assert totals["sale"] == (1, 800)  # payout kept: the repeat did not send one
+    row = _query(conn, lambda c: c.execute(
+        select(c.engine._opentracker_metadata.tables["conversions"])
+    ).all())
+    assert len(row) == 1
+    assert row[0]._mapping["status"] == "sale"
+
+
+def test_payout_correction_updates_revenue(app, conn):
+    from opentracker.core.postback import process_postback
+    _run(conn, _seed_click)
+    _run(conn, lambda c: process_postback(c, {"click_id": "CLICK_1", "tid": "P", "payout": "5"}))
+    res = _run(conn, lambda c: process_postback(
+        c, {"click_id": "CLICK_1", "tid": "P", "payout": "7.50"},
+    ))
+    assert res.reason == "updated"
+    assert _totals_by_status(conn)["sale"] == (1, 750)
+
+
+def test_repeat_without_status_is_duplicate(app, conn):
+    from opentracker.core.postback import process_postback
+    _run(conn, _seed_click)
+    _run(conn, lambda c: process_postback(
+        c, {"click_id": "CLICK_1", "tid": "D", "status": "rejected", "payout": "3"},
+    ))
+    # A bare repeat must not silently flip the reject back to the default "sale".
+    res = _run(conn, lambda c: process_postback(c, {"click_id": "CLICK_1", "tid": "D"}))
+    assert res.reason == "duplicate"
+    assert _totals_by_status(conn) == {"reject": (1, 0)}
+
+
+def test_status_update_fires_outgoing_notifications(app, conn, monkeypatch):
+    from opentracker.core import postback
+    calls = []
+    monkeypatch.setattr(
+        postback, "_notify_conversion", lambda *a, **kw: calls.append(kw["status"]),
+    )
+    _run(conn, _seed_click)
+    _run(conn, lambda c: postback.process_postback(
+        c, {"click_id": "CLICK_1", "tid": "N", "status": "lead"},
+    ))
+    _run(conn, lambda c: postback.process_postback(
+        c, {"click_id": "CLICK_1", "tid": "N", "status": "sale"},
+    ))
+    _run(conn, lambda c: postback.process_postback(
+        c, {"click_id": "CLICK_1", "tid": "N", "status": "sale"},
+    ))
+    assert calls == ["lead", "sale"]
+
+
+# ---------------------------------------------------------------------------
+# Postback secret
+# ---------------------------------------------------------------------------
+
+def test_postback_secret_enforced(app, conn):
+    from fastapi.testclient import TestClient
+
+    from opentracker.core.postback import set_postback_secret
+    _run(conn, _seed_click)
+    _run(conn, lambda c: set_postback_secret(c, "s3cret"))
+    try:
+        with TestClient(app) as client:
+            denied = client.get("/postback?click_id=CLICK_1&tid=S1")
+            wrong = client.get("/postback?click_id=CLICK_1&tid=S1&key=nope")
+            ok = client.get("/postback?click_id=CLICK_1&tid=S1&key=s3cret")
+            pixel = client.get("/pixel.gif?click_id=CLICK_1&tid=S2")
+    finally:
+        _run(conn, lambda c: set_postback_secret(c, None))
+    assert denied.status_code == 403
+    assert denied.json()["status"] == "forbidden"
+    assert wrong.status_code == 403
+    assert ok.status_code == 201
+    assert pixel.status_code == 200  # the pixel always answers with the GIF
+    rows = _query(conn, lambda c: c.execute(
+        select(c.engine._opentracker_metadata.tables["conversions"].c.raw_json)
+    ).all())
+    assert len(rows) == 1  # neither the forged postbacks nor the keyless pixel
+    assert "s3cret" not in rows[0][0]
+
+
+def test_settings_page_saves_postback_secret(app, conn):
+    from fastapi.testclient import TestClient
+
+    from opentracker.core.postback import get_postback_secret
+    with TestClient(app) as client:
+        client.post("/login", data={
+            "email": "admin@example.local", "password": "admin", "next": "/",
+        })
+        r = client.post("/settings", data={"postback_secret": "  abc  "},
+                        follow_redirects=False)
+        assert r.status_code == 303
+        assert _query(conn, get_postback_secret) == "abc"
+        assert 'value="abc"' in client.get("/settings").text
+        client.post("/settings", data={"postback_secret": ""}, follow_redirects=False)
+    assert _query(conn, get_postback_secret) is None

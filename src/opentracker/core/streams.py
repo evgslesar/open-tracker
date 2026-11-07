@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.engine import Connection
@@ -12,6 +12,7 @@ from opentracker.core import filters
 from opentracker.core.binding import VisitorBinding
 from opentracker.core.clicks import enrich_uniqueness_context
 from opentracker.core.conversion_cap import filter_capped_targets, resolve_capped_offer
+from opentracker.core.schema import utcnow
 from opentracker.core.traffic_log import TrafficLog
 
 
@@ -35,6 +36,19 @@ class StreamResolution:
     redirect_type: str = "http302"
 
 
+# No stream matched: action stays None so the ingester falls back to the
+# campaign's default_action (redirect / blank / text / 404 + trafficback).
+_NO_STREAM = StreamResolution(None, None, None, "action", action=None)
+
+
+def _target_weight(raw_weight) -> int:
+    """Rotation weight with a floor of 1 (0 / NULL / negative => 1)."""
+    try:
+        return max(int(raw_weight or 0), 1)
+    except (TypeError, ValueError):
+        return 1
+
+
 def load_stream_conditions(connection: Connection, stream_id: int) -> list[dict]:
     """Return the list of filter conditions for a stream (ordered by position)."""
     sf = _table(connection, "cmp_stream_filters")
@@ -53,16 +67,11 @@ def load_stream_conditions(connection: Connection, stream_id: int) -> list[dict]
     return conditions
 
 
-def _within_schedule(schedule_json: str | None, context: dict) -> bool:
-    """Check the click's hour/dow falls in the stream's schedule window.
+def _schedule_rejection(schedule_json: str | None, context: dict) -> str | None:
+    """Return a rejection reason when outside the schedule, else None.
 
     schedule_json: {"dow": [0..6], "hours": [0..23]}. Empty/missing = always.
     """
-    return _schedule_rejection(schedule_json, context) is None
-
-
-def _schedule_rejection(schedule_json: str | None, context: dict) -> str | None:
-    """Return a rejection reason when outside the schedule, else None."""
     if not schedule_json:
         return None
     try:
@@ -82,9 +91,6 @@ def _cap_period_conds(stream_id: int, period: str, today: date, clicks):
     """Build WHERE clauses for cap counting over the configured period."""
     conds = [clicks.c.stream_id == stream_id]
     if period == "hour":
-        from datetime import timedelta
-
-        from opentracker.core.schema import utcnow
         since = utcnow() - timedelta(hours=1)
         conds.append(clicks.c.occurred_at >= since)
     elif period == "day":
@@ -190,7 +196,7 @@ def _pick_eligible_stream(
         for row in eligible:
             targets = fetch_stream_targets(connection, row._mapping["id"])
             if targets:
-                weights.append(sum(max(int(t["weight"]) or 1, 1) for t in targets))
+                weights.append(sum(_target_weight(t["weight"]) for t in targets))
             else:
                 weights.append(1)
         chosen = random.choices(eligible, weights=weights, k=1)[0]
@@ -223,7 +229,7 @@ def resolve_stream(
     if not rows:
         if traffic_log:
             traffic_log.info("No active streams — campaign default action")
-        return StreamResolution(None, None, None, "action", action="404")
+        return _NO_STREAM
 
     today = utcnow_date()
     forced = [r for r in rows if _stream_type(r) == "forced"]
@@ -296,7 +302,7 @@ def resolve_stream(
 
     if traffic_log:
         traffic_log.info("No stream matched — campaign default action")
-    return StreamResolution(None, None, None, "action", action="404")
+    return _NO_STREAM
 
 
 def _materialize(
@@ -315,7 +321,7 @@ def _materialize(
 
     if fixed_offer_id is None and fixed_landing_id is None:
         if output_type == "group" and m["group_id"]:
-            offer_id, landing_id = _pick_group_item(connection, m["group_id"], m["output_type"])
+            offer_id, landing_id = _pick_group_item(connection, m["group_id"])
         elif output_type in ("offer", "landing"):
             targets = fetch_stream_targets(connection, m["id"])
             if targets:
@@ -355,7 +361,7 @@ def _pick_stream_target(
         # caller treats (None, None) as "no target" and applies the
         # campaign's default_action instead.
         return None, None
-    weights = [max(int(t["weight"]) or 1, 1) for t in eligible]
+    weights = [_target_weight(t["weight"]) for t in eligible]
     chosen = random.choices(eligible, weights=weights, k=1)[0]
     if chosen["target_type"] == "landing":
         return None, chosen["landing_id"]
@@ -363,24 +369,26 @@ def _pick_stream_target(
 
 
 def _pick_group_item(
-    connection: Connection, group_id: int, output_type: str
+    connection: Connection, group_id: int
 ) -> tuple[int | None, int | None]:
-    """Weighted-random pick from cat_group_items. Returns (offer_id, landing_id)."""
+    """Weighted-random pick from cat_group_items. Returns (offer_id, landing_id).
+
+    Offer caps are applied once by the caller (_materialize).
+    """
     items = _table(connection, "cat_group_items")
     rows = connection.execute(
         select(items).where(items.c.group_id == group_id).order_by(items.c.position)
     ).all()
     if not rows:
         return None, None
-    weights = [max(int(r._mapping["weight"]) or 1, 1) for r in rows]
+    weights = [_target_weight(r._mapping["weight"]) for r in rows]
     chosen = random.choices(rows, weights=weights, k=1)[0]._mapping
     if chosen["item_type"] == "landing":
         return None, chosen["landing_id"]
-    return resolve_capped_offer(connection, chosen["offer_id"]), None
+    return chosen["offer_id"], None
 
 
 def utcnow_date() -> date:
-    from opentracker.core.schema import utcnow
     return utcnow().date()
 
 

@@ -348,3 +348,255 @@ msgstr "Total"
 
 msgid "Страница"
 msgstr "Page"
+
+msgid "Alternative"
+msgstr "Alternative"
+
+msgid "Alternative offer"
+msgstr "Alternative offer"
+
+msgid "CPC/CPA — сумма за клик/конверсию, RevShare — процент от выплаты"
+msgstr "CPC/CPA — amount per click/conversion, RevShare — percent of payout"
+
+msgid "Click API v3"
+msgstr "Click API v3"
+
+msgid "Conversion Cap"
+msgstr "Conversion Cap"
+
+msgid "Cookie TTL (часы)"
+msgstr "Cookie TTL (hours)"
+
+msgid "Drill-down"
+msgstr "Drill-down"
+
+msgid "External ID param"
+msgstr "External ID param"
+
+msgid "Health webhook URL"
+msgstr "Health webhook URL"
+
+msgid "Local"
+msgstr "Local"
+
+msgid "Outgoing S2S postback"
+msgstr "Outgoing S2S postback"
+
+msgid "POST JSON при каждой новой конверсии"
+msgstr "POST JSON on every new conversion"
+
+msgid "POST при падении health-check потока (action=webhook)"
+msgstr "POST when a stream health check fails (action=webhook)"
+
+msgid "Postback (conversion log)"
+msgstr "Postback (conversion log)"
+
+msgid "Preload"
+msgstr "Preload"
+
+msgid "Redirect"
+msgstr "Redirect"
+
+msgid "Server-side ingest без 302 через трекер (KClient-аналог)"
+msgstr "Server-side ingest without a 302 via the tracker (KClient-style)"
+
+msgid "Timezone"
+msgstr "Timezone"
+
+msgid "Trafficback URL"
+msgstr "Trafficback URL"
+
+msgid "URL шаблон"
+msgstr "URL template"
+
+msgid "User binding (стабильный A/B для returning visitor)"
+msgstr "User binding (stable A/B for returning visitors)"
+
+msgid "Webhook URL (конверсии)"
+msgstr "Webhook URL (conversions)"
+
+msgid "allow_upsells (rebill не в cap)"
+msgstr "allow_upsells (rebills don't count toward the cap)"
+
+msgid "cap достигнут"
+msgstr "cap reached"
+
+msgid "Авто (параметр cost в URL)"
+msgstr "Auto (cost parameter in URL)"
+
+msgid "Бот"
+msgstr "Bot"
+
+msgid "Боты"
+msgstr "Bots"
+
+msgid "Время"
+msgstr "Time"
+
+msgid "Все"
+msgstr "All"
+
+msgid "Все кампании"
+msgstr "All campaigns"
+
+msgid "Да"
+msgstr "Yes"
+
+msgid "Дата клика"
+msgstr "Click date"
+
+msgid "Дата конверсий"
+msgstr "Conversion date"
+
+msgid "Дневной лимит конверсий"
+msgstr "Daily conversion limit"
+
+msgid "Если выбрана кампания, интеграция сработает только для её конверсий"
+msgstr "If a campaign is selected, the integration fires only for its conversions"
+
+msgid "Если задан, /postback и /pixel.gif принимают только запросы с ?key=секрет"
+msgstr "If set, /postback and /pixel.gif accept only requests with ?key=secret"
+
+msgid "Журнал кликов"
+msgstr "Click log"
+
+msgid "Записей пока нет"
+msgstr "No entries yet"
+
+msgid "Значение стоимости"
+msgstr "Cost value"
+
+msgid "Имя параметра click ID источника в URL кампании"
+msgstr "Name of the source click ID parameter in the campaign URL"
+
+msgid "Интеграция"
+msgstr "Integration"
+
+msgid "Источник"
+msgstr "Source"
+
+msgid "Ключевик"
+msgstr "Keyword"
+
+msgid "Лог outgoing postback"
+msgstr "Outgoing postback log"
+
+msgid "Логика AND: должны совпасть все условия."
+msgstr "AND logic: all conditions must match."
+
+msgid "Логика OR: достаточно одного совпадения."
+msgstr "OR logic: a single match is enough."
+
+msgid "Логика фильтров"
+msgstr "Filter logic"
+
+msgid "Люди"
+msgstr "Humans"
+
+msgid "Метрика"
+msgstr "Metric"
+
+msgid "Модель стоимости"
+msgstr "Cost model"
+
+msgid "Настройки"
+msgstr "Settings"
+
+msgid "Нет"
+msgstr "No"
+
+msgid "Нет (ручное обновление / импорт)"
+msgstr "None (manual update / import)"
+
+msgid "Обновить расходы"
+msgstr "Update costs"
+
+msgid "Общая сумма распределяется поровну по кликам периода и заменяет прежний расход"
+msgstr "The total is split evenly across the period's clicks and replaces the previous cost"
+
+msgid "Перегенерировать token"
+msgstr "Regenerate token"
+
+msgid "По городу"
+msgstr "By city"
+
+msgid "По креативу"
+msgstr "By creative"
+
+msgid "По лендингу"
+msgstr "By landing"
+
+msgid "По провайдеру"
+msgstr "By ISP"
+
+msgid "По региону"
+msgstr "By region"
+
+msgid "По умолчанию"
+msgstr "Default"
+
+msgid "По часу"
+msgstr "By hour"
+
+msgid "По языку"
+msgstr "By language"
+
+msgid "Пользовательские метрики"
+msgstr "Custom metrics"
+
+msgid "Прибыль"
+msgstr "Profit"
+
+msgid "Пусто = sale, lead, rebill"
+msgstr "Empty = sale, lead, rebill"
+
+msgid "Расход"
+msgstr "Cost"
+
+msgid "Редирект при отсутствии подходящего потока (action=404)"
+msgstr "Redirect when no stream matches (action=404)"
+
+msgid "Сгенерировать новый token?"
+msgstr "Generate a new token?"
+
+msgid "Секрет постбека"
+msgstr "Postback secret"
+
+msgid "Срок жизни привязки visitor → stream/offer"
+msgstr "Binding lifetime visitor → stream/offer"
+
+msgid "Статусы"
+msgstr "Statuses"
+
+msgid "Страна"
+msgstr "Country"
+
+msgid "Сумма"
+msgstr "Amount"
+
+msgid "Тип"
+msgstr "Type"
+
+msgid "Типы конверсий"
+msgstr "Conversion types"
+
+msgid "Формула"
+msgstr "Formula"
+
+msgid "Формулы: #clicks, #unique_clicks, #conversions, #revenue, #cost"
+msgstr "Formulas: #clicks, #unique_clicks, #conversions, #revenue, #cost"
+
+msgid "без лимита"
+msgstr "unlimited"
+
+msgid "все условия"
+msgstr "all conditions"
+
+msgid "заполняет форму выше"
+msgstr "fills in the form above"
+
+msgid "любое условие"
+msgstr "any condition"
+
+msgid "прокси без редиректа"
+msgstr "proxy without redirect"

@@ -22,18 +22,42 @@ from typing import Any
 # `expected_value` is the JSON-decoded `value` column from cmp_stream_filters.
 
 
+def _scalar_text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _values_equal(actual: Any, expected: Any) -> bool:
+    """Equality tolerant to JSON decoding of the filter value.
+
+    The stored value "123" decodes to the int 123 while the click context holds
+    the string "123" (sub_id, keyword, ...): compare scalars by text form so the
+    two still match. Strings keep their case-sensitive comparison.
+    """
+    if actual == expected:
+        return True
+    if actual is None or expected is None:
+        return False
+    if isinstance(actual, (dict, list, tuple)) or isinstance(expected, (dict, list, tuple)):
+        return False
+    return _scalar_text(actual) == _scalar_text(expected)
+
+
 def _op_eq(actual: Any, expected: Any) -> bool:
-    return actual == expected
+    return _values_equal(actual, expected)
 
 
 def _op_ne(actual: Any, expected: Any) -> bool:
-    return actual != expected
+    return not _values_equal(actual, expected)
 
 
 def _op_in(actual: Any, expected: Any) -> bool:
     if not isinstance(expected, list):
         expected = [expected]
-    return actual in expected
+    return any(_values_equal(actual, item) for item in expected)
 
 
 def _op_not_in(actual: Any, expected: Any) -> bool:

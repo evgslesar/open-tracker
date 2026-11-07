@@ -8,13 +8,16 @@
 <td class="py-2 text-right num">{{ r.conversions }}</td>
 <td class="py-2 text-right num">{{ '%.2f'|format(r.cr) }}%</td>
 <td class="py-2 text-right num">{{ r.epc|money }}</td>
+<td class="py-2 text-right num">{{ r.revenue_minor|money }}</td>
+<td class="py-2 text-right num">{{ r.cost_minor|money }}</td>
+<td class="py-2 text-right num {{ 'text-emerald-600' if r.profit_minor >= 0 else 'text-red-600' }}">{{ r.profit_minor|money }}</td>
 <td class="py-2 text-right num {{ 'text-emerald-600' if r.roi >= 0 else 'text-red-600' }}">{{ '%.1f'|format(r.roi) }}%</td>
 {% endmacro %}
 
 {% macro drill_rows(rows, depth=0) %}
 {% for r in rows %}
 <tr class="hover:bg-slate-50">
-  <td class="py-2" style="padding-left: {{ (depth * 1.25) + 0.5 }}rem">
+  <td class="py-2 pl-[{{ (depth * 1.25) + 0.5 }}rem]">
     {% if r.children %}
     <span class="text-slate-400 text-xs mr-1">▸</span>
     {% endif %}
@@ -62,18 +65,29 @@
       <select name="group_by" class="rounded-lg border border-surface-border px-2 py-1.5" data-testid="field-group_by">
         {% set groups = [
         ('date', _('По дате')),
+        ('hour', _('По часу')),
         ('campaign', _('По кампании')),
         ('stream', _('По потоку')),
         ('offer', _('По офферу')),
+        ('landing', _('По лендингу')),
         ('country', _('По стране')),
+        ('region', _('По региону')),
+        ('city', _('По городу')),
+        ('isp', _('По провайдеру')),
         ('source', _('По источнику')),
         ('keyword', _('По ключевику')),
+        ('creative', _('По креативу')),
+        ('sub_id_1', 'sub_id_1'),
+        ('sub_id_2', 'sub_id_2'),
+        ('sub_id_3', 'sub_id_3'),
         ('os', _('По ОС')),
         ('browser', _('По браузеру')),
         ('device_type', _('По устройству')),
+        ('language', _('По языку')),
       ] %}
+      {% set current_group = chart_data.group_by or filters.group_by %}
       {% for key, label in groups %}
-      <option value="{{ key }}" {{ 'selected' if filters.group_by == key }}>{{ label }}</option>
+      <option value="{{ key }}" {{ 'selected' if current_group == key }}>{{ label }}</option>
       {% endfor %}
     </select>
   </div>
@@ -83,6 +97,9 @@
       <option value="" {{ 'selected' if not filters.drilldown }}>—</option>
       <option value="campaign,stream,offer" {{ 'selected' if filters.drilldown == 'campaign,stream,offer' }}>
         campaign → stream → offer
+      </option>
+      <option value="campaign,stream,landing" {{ 'selected' if filters.drilldown == 'campaign,stream,landing' }}>
+        campaign → stream → landing
       </option>
     </select>
   </div>
@@ -144,6 +161,9 @@
           <th class="py-2 font-medium text-right">{{ _('Конв.') }}</th>
           <th class="py-2 font-medium text-right">{{ _('CR') }}</th>
           <th class="py-2 font-medium text-right">{{ _('EPC') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('Доход') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('Расход') }}</th>
+          <th class="py-2 font-medium text-right">{{ _('Прибыль') }}</th>
           <th class="py-2 font-medium text-right">{{ _('ROI') }}</th>
         </tr>
       </thead>
@@ -169,8 +189,11 @@
 
 {% block head_extra %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script type="application/json" id="chart-data">{{ chart_data|tojson }}</script>
+<script type="application/json" id="chart-labels">{{ {'clicks': _('Клики'), 'conversions': _('Конверсии')}|tojson }}</script>
 <script>
-const chartData = {{ chart_data|tojson }};
+const chartData = JSON.parse(document.getElementById('chart-data').textContent);
+const chartLabels = JSON.parse(document.getElementById('chart-labels').textContent);
 
 function statsPage() {
   return { kpis: chartData.kpis || [] };
@@ -185,8 +208,8 @@ document.addEventListener('DOMContentLoaded', () => {
       data: {
         labels: chartData.trend.labels,
         datasets: [
-          { label: '{{ _("Клики") }}', data: chartData.trend.clicks, borderColor: '#3B82F6', backgroundColor: 'rgba(59,130,246,.15)', tension: .3, fill: true },
-          { label: '{{ _("Конверсии") }}', data: chartData.trend.conversions, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,.15)', tension: .3, fill: true },
+          { label: chartLabels.clicks, data: chartData.trend.clicks, borderColor: '#3B82F6', backgroundColor: 'rgba(59,130,246,.15)', tension: .3, fill: true },
+          { label: chartLabels.conversions, data: chartData.trend.conversions, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,.15)', tension: .3, fill: true },
         ],
       },
       options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'top' } } },

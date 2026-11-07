@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.engine import Connection
 
-from opentracker.core.placeholders import substitute
+from opentracker.core.placeholders import context_from_click_row, substitute
 
 logger = logging.getLogger(__name__)
 
@@ -65,47 +65,15 @@ def _macro_context_from_click(
     currency: str,
     transaction_id: str,
 ) -> dict[str, Any]:
-    ctx: dict[str, Any] = {
-        "campaign_id": click_m.get("campaign_id"),
+    ctx: dict[str, Any] = context_from_click_row(click_m)
+    ctx.update({
         "campaign_name": campaign_name,
-        "stream_id": click_m.get("stream_id"),
-        "offer_id": click_m.get("offer_id"),
-        "landing_id": click_m.get("landing_id"),
-        "source": click_m.get("source"),
-        "keyword": click_m.get("keyword"),
-        "creative": click_m.get("creative"),
-        "external_id": click_m.get("external_id") or "",
-        "sub_id_1": click_m.get("sub_id_1"),
-        "sub_id_2": click_m.get("sub_id_2"),
-        "sub_id_3": click_m.get("sub_id_3"),
         "status": status,
         "transaction_id": transaction_id,
         "payout_minor": str(payout_minor),
         "revenue": f"{payout_minor / 100:.2f}",
         "currency": currency,
-    }
-    raw_subs = click_m.get("sub_ids_json")
-    if raw_subs:
-        try:
-            extra = json.loads(raw_subs) if isinstance(raw_subs, str) else raw_subs
-            if isinstance(extra, dict):
-                ctx.update(extra)
-        except (ValueError, TypeError):
-            pass
-    for blob_key, fields in (
-        ("geo_json", ("country", "region", "city")),
-        ("device_json", ("browser", "os", "device_type")),
-    ):
-        raw = click_m.get(blob_key)
-        if not raw:
-            continue
-        try:
-            data = json.loads(raw) if isinstance(raw, str) else raw
-            if isinstance(data, dict):
-                for field in fields:
-                    ctx[field] = data.get(field)
-        except (ValueError, TypeError):
-            pass
+    })
     return ctx
 
 

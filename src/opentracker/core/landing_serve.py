@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import mimetypes
 import re
+import shutil
 import zipfile
+import zlib
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -13,9 +15,13 @@ from sqlalchemy.engine import Connection
 
 from opentracker.config import get_settings
 from opentracker.core import clicks as clicks_mod
+from opentracker.core.landings import macro_context_for_click, offer_url_for
 from opentracker.core.placeholders import substitute
 
 PRELOAD_TIMEOUT_SECONDS = 9
+# Upload guards against zip bombs: a landing is a handful of HTML/CSS/images.
+MAX_ZIP_MEMBERS = 2000
+MAX_ZIP_UNPACKED_BYTES = 100 * 1024 * 1024
 _BASE_HREF_RE = re.compile(
     r"(<base\s[^>]*href\s*=\s*)(['\"])(.*?)\2",
     re.IGNORECASE,
@@ -42,25 +48,45 @@ def _is_safe_zip_member(dest: Path, name: str) -> bool:
 
 
 def extract_landing_zip(landing_id: int, zip_bytes: bytes) -> dict:
-    """Unpack a landing ZIP into data/landings/{id}/. Returns {ok, files, error}."""
+    """Unpack a landing ZIP into data/landings/{id}/. Returns {ok, files, error}.
+
+    The archive is fully validated (readable, no zip-slip, bounded size)
+    before the landing's current files are touched, so a broken upload never
+    wipes a working landing.
+    """
     dest = landing_storage_dir(landing_id)
-    for child in dest.iterdir():
-        if child.is_file():
-            child.unlink()
-        elif child.is_dir():
-            import shutil
-            shutil.rmtree(child)
     try:
-        with zipfile.ZipFile(BytesIO(zip_bytes)) as zf:
-            unsafe = [n for n in zf.namelist() if not _is_safe_zip_member(dest, n)]
-            if unsafe:
-                return {"ok": False, "error": f"unsafe path in archive: {unsafe[0]}"}
-            zf.extractall(dest)
+        zf = zipfile.ZipFile(BytesIO(zip_bytes))
     except zipfile.BadZipFile as exc:
         return {"ok": False, "error": str(exc)}
-    files = [p.name for p in dest.rglob("*") if p.is_file()]
-    has_index = any(p.name.lower() == "index.html" for p in dest.rglob("index.html"))
+    with zf:
+        members = zf.infolist()
+        unsafe = [m.filename for m in members if not _is_safe_zip_member(dest, m.filename)]
+        if unsafe:
+            return {"ok": False, "error": f"unsafe path in archive: {unsafe[0]}"}
+        if len(members) > MAX_ZIP_MEMBERS:
+            return {"ok": False, "error": f"too many files in archive (>{MAX_ZIP_MEMBERS})"}
+        if sum(m.file_size for m in members) > MAX_ZIP_UNPACKED_BYTES:
+            return {"ok": False, "error": "archive is too large when unpacked"}
+        try:
+            corrupted = zf.testzip()
+        except (zipfile.BadZipFile, NotImplementedError, OSError, zlib.error) as exc:
+            return {"ok": False, "error": f"corrupted archive: {exc}"}
+        if corrupted is not None:
+            return {"ok": False, "error": f"corrupted archive: {corrupted}"}
+        _clear_dir(dest)
+        zf.extractall(dest)
+    files = [p for p in dest.rglob("*") if p.is_file()]
+    has_index = any(p.name.lower() == "index.html" for p in files)
     return {"ok": True, "files": len(files), "has_index": has_index}
+
+
+def _clear_dir(path: Path) -> None:
+    for child in path.iterdir():
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
 
 
 def serve_url_for_click(click_id: str) -> str:
@@ -106,41 +132,18 @@ def serve_landing(
     if landing_type == "redirect":
         return ServeResult("landing_not_found", detail="redirect_type")
 
-    offer_url = _offer_url(connection, click_m)
-    context = _context_from_click(connection, click_m)
-
     if asset_path and landing_type == "local":
         return _serve_local_asset(lm["id"], asset_path)
+
+    context = macro_context_for_click(connection, click_m)
+    offer_url = offer_url_for(
+        connection, click_m["offer_id"], click_m["id"], click_m, context=context,
+    ) or ""
+    context["offer"] = offer_url
 
     if landing_type == "local":
         return _serve_local_index(lm["id"], click_id, context, offer_url)
     return _serve_preload(lm["url"], click_id, context, offer_url)
-
-
-def _offer_url(connection: Connection, click_m) -> str:
-    from opentracker.core.landings import _offer_url_for
-
-    return _offer_url_for(
-        connection,
-        click_m["offer_id"],
-        click_m["id"],
-        dict(click_m),
-    ) or ""
-
-
-def _context_from_click(connection: Connection, click_m) -> dict:
-    from opentracker.core.landings import _macro_context_from_click
-
-    ctx = _macro_context_from_click(dict(click_m), click_m["campaign_id"])
-    cmp_row = connection.execute(
-        select(_table(connection, "cmp_campaigns").c.name)
-        .where(_table(connection, "cmp_campaigns").c.id == click_m["campaign_id"])
-        .limit(1)
-    ).first()
-    if cmp_row:
-        ctx["campaign_name"] = cmp_row[0]
-    ctx["offer"] = _offer_url(connection, click_m)
-    return ctx
 
 
 def _serve_preload(
@@ -241,7 +244,7 @@ def serve_local_asset(connection: Connection, *, landing_id: int, asset_path: st
     """Serve a static asset for a local landing, independent of any click.
 
     Assets are shared by every visitor of the landing, so this does not
-    require (or trust) a click_id — only path-traversal-safe file lookup
+    require (or trust) a click_id вЂ” only path-traversal-safe file lookup
     scoped to the landing's own storage directory.
     """
     landings = _table(connection, "cat_landings")

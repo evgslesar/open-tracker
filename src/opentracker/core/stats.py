@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import Integer, and_, func, select
 from sqlalchemy.engine import Connection
 
 from opentracker.core.schema import utcnow
@@ -30,9 +31,11 @@ def _to_date(value: str | date | None) -> date | None:
 def _resolve_range(
     connection: Connection, date_from: str | None, date_to: str | None
 ) -> tuple[date, date]:
-    """Default window: last 14 days. Expand to the actual data span if available."""
+    """Default window: last 14 days. A reversed range is swapped."""
     to = _to_date(date_to) or utcnow().date()
     frm = _to_date(date_from) or (to - timedelta(days=13))
+    if frm > to:
+        frm, to = to, frm
     return frm, to
 
 
@@ -59,18 +62,56 @@ def compute_roi(revenue_minor: int, cost_minor: int) -> float:
     return (revenue_minor - cost_minor) / cost_minor * 100
 
 
+def compute_cpc(cost_minor: int, clicks: int) -> int:
+    """Cost per click, in minor units."""
+    return int(cost_minor / clicks) if clicks else 0
+
+
+def compute_cpa(cost_minor: int, conversions: int) -> int:
+    """Cost per acquisition (conversion), in minor units."""
+    return int(cost_minor / conversions) if conversions else 0
+
+
+def report_metrics(
+    *,
+    clicks: int,
+    unique_clicks: int,
+    conversions: int,
+    revenue_minor: int,
+    cost_minor: int,
+) -> dict:
+    """Derived per-row metrics shared by reports, drill-down and exports."""
+    return {
+        "clicks": clicks,
+        "unique_clicks": unique_clicks,
+        "conversions": conversions,
+        "cr": compute_cr(conversions, clicks),
+        "epc": compute_epc(revenue_minor, clicks),
+        "roi": compute_roi(revenue_minor, cost_minor),
+        "revenue_minor": revenue_minor,
+        "cost_minor": cost_minor,
+        "profit_minor": revenue_minor - cost_minor,
+        "cpc": compute_cpc(cost_minor, clicks),
+        "cpa": compute_cpa(cost_minor, conversions),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Time-series: sparse SQL GROUP BY -> Python zero-fill (style of open-board
 # daily_audit_activity / weekly_throughput).
 # ---------------------------------------------------------------------------
 
-def _date_labels(start: date, end: date) -> list[str]:
-    labels = []
+def _date_range(start: date, end: date) -> list[date]:
+    days = []
     cur = start
     while cur <= end:
-        labels.append(cur.isoformat())
+        days.append(cur)
         cur += timedelta(days=1)
-    return labels
+    return days
+
+
+def _date_labels(start: date, end: date) -> list[str]:
+    return [d.isoformat() for d in _date_range(start, end)]
 
 
 def clicks_and_conversions_series(
@@ -131,31 +172,64 @@ def clicks_and_conversions_series(
 
 # ---------------------------------------------------------------------------
 # Distribution by an arbitrary dimension (group_by).
-# Returns top-N {labels, values} plus row-level metrics for the detail table.
+# Returns {labels, values} for the chart plus row-level metrics for the table.
 # ---------------------------------------------------------------------------
 
-# Mapping of group_by key -> (column expression on clicks, label fallback).
-# For fields stored inside geo_json/device_json we parse in Python (JSON column
-# is cheap for the volumes a self-hosted tracker handles).
-_GROUP_FIELDS = {
+# group_by key -> clicks column. Aggregated with SQL GROUP BY.
+_COLUMN_DIMENSIONS = {
     "date": "date",
+    "campaign": "campaign_id",
+    "stream": "stream_id",
+    "offer": "offer_id",
+    "landing": "landing_id",
     "source": "source",
     "keyword": "keyword",
     "creative": "creative",
     "sub_id_1": "sub_id_1",
     "sub_id_2": "sub_id_2",
     "sub_id_3": "sub_id_3",
-    "country": "country",
-    "os": "os",
-    "browser": "browser",
-    "device_type": "device_type",
-    "stream": "stream",
-    "offer": "offer",
-    "campaign": "campaign",
+    "external_id": "external_id",
+    "language": "language",
+}
+# Fields packed into clicks.geo_json / clicks.device_json, aggregated in Python
+# (cheap for the volumes a self-hosted tracker handles).
+_GEO_DIMENSIONS = ("country", "region", "city", "isp", "connection_type")
+_DEVICE_DIMENSIONS = (
+    "device_type", "os", "os_version", "browser", "browser_version", "brand", "model",
+)
+# Dimensions derived from the click timestamp.
+_TIME_DIMENSIONS = ("hour",)
+_GROUP_ALIASES = {"device": "device_type"}
+# Natural-order dimensions: sorted by key, never truncated to top-N.
+_ORDERED_DIMENSIONS = ("date", "hour")
+# Dimensions whose keys are ids of catalog rows (label = row name).
+_NAMED_DIMENSIONS = {
+    "campaign": "cmp_campaigns",
+    "stream": "cmp_streams",
+    "offer": "cat_offers",
+    "landing": "cat_landings",
 }
 
-DRILLDOWN_LEVELS = ("campaign", "stream", "offer")
+GROUP_BY_KEYS = (
+    tuple(_COLUMN_DIMENSIONS) + _GEO_DIMENSIONS + _DEVICE_DIMENSIONS + _TIME_DIMENSIONS
+)
+
+DRILLDOWN_LEVELS = ("campaign", "stream", "offer", "landing")
+_DRILLDOWN_FILTER_KEYS = {
+    "campaign": "campaign_id",
+    "stream": "stream_id",
+    "offer": "offer_id",
+    "landing": "landing_id",
+}
 VALID_DATE_MODES = ("click", "conversion")
+_CHART_TOP_N = 10
+
+
+def normalize_group_by(group_by: str | None) -> str:
+    """Return a supported group_by key; unknown values fall back to "date"."""
+    key = (group_by or "date").strip().lower()
+    key = _GROUP_ALIASES.get(key, key)
+    return key if key in GROUP_BY_KEYS else "date"
 
 
 def _normalize_date_mode(date_mode: str | None) -> str:
@@ -164,7 +238,7 @@ def _normalize_date_mode(date_mode: str | None) -> str:
 
 
 def parse_drilldown_levels(levels: str | list[str] | None) -> list[str]:
-    """Parse up to 3 drill-down dimensions (campaign → stream → offer)."""
+    """Parse up to 3 drill-down dimensions (campaign → stream → offer / landing)."""
     if not levels:
         return []
     if isinstance(levels, str):
@@ -178,6 +252,148 @@ def parse_drilldown_levels(levels: str | list[str] | None) -> list[str]:
     return out
 
 
+def _parent_conditions(clicks, parent_filters: dict | None) -> list:
+    if not parent_filters:
+        return []
+    conds = []
+    for key in _DRILLDOWN_FILTER_KEYS.values():
+        if parent_filters.get(key) is not None:
+            conds.append(clicks.c[key] == parent_filters[key])
+    return conds
+
+
+def _json_field(blob: str | None, field: str):
+    if not blob:
+        return None
+    try:
+        data = json.loads(blob)
+    except (ValueError, TypeError):
+        return None
+    return data.get(field) if isinstance(data, dict) else None
+
+
+_KeyExtractor = Callable[[str | None, str | None, datetime | None], object]
+
+
+def _python_key_extractor(group_by: str) -> _KeyExtractor:
+    """Key extractor for dimensions not available as a plain clicks column."""
+    if group_by in _GEO_DIMENSIONS:
+        return lambda geo, _dev, _ts: _json_field(geo, group_by)
+    if group_by in _DEVICE_DIMENSIONS:
+        return lambda _geo, dev, _ts: _json_field(dev, group_by)
+    return lambda _geo, _dev, ts: ts.hour if ts is not None else None
+
+
+def _clean_key(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    return value
+
+
+def _empty_bucket() -> dict:
+    return {
+        "clicks": 0, "unique_clicks": 0, "cost_minor": 0,
+        "conversions": 0, "revenue_minor": 0,
+    }
+
+
+def _aggregate_clicks(connection, group_by, conds, buckets: dict) -> None:
+    clicks = _table(connection, "clicks")
+    if group_by in _COLUMN_DIMENSIONS:
+        column = clicks.c[_COLUMN_DIMENSIONS[group_by]]
+        rows = connection.execute(
+            select(
+                column,
+                func.count(),
+                func.sum(clicks.c.is_unique.cast(Integer)),
+                func.sum(clicks.c.cost_minor),
+            )
+            .where(and_(*conds))
+            .group_by(column)
+        ).all()
+        for key, n, unique_n, cost in rows:
+            bucket = buckets[_clean_key(key)]
+            bucket["clicks"] += int(n or 0)
+            bucket["unique_clicks"] += int(unique_n or 0)
+            bucket["cost_minor"] += int(cost or 0)
+        return
+
+    extract = _python_key_extractor(group_by)
+    rows = connection.execute(
+        select(
+            clicks.c.geo_json, clicks.c.device_json, clicks.c.occurred_at,
+            clicks.c.is_unique, clicks.c.cost_minor,
+        ).where(and_(*conds))
+    ).all()
+    for geo_json, dev_json, occurred_at, is_unique, cost in rows:
+        bucket = buckets[_clean_key(extract(geo_json, dev_json, occurred_at))]
+        bucket["clicks"] += 1
+        if is_unique:
+            bucket["unique_clicks"] += 1
+        bucket["cost_minor"] += int(cost or 0)
+
+
+def _aggregate_conversions(connection, group_by, conds, date_mode, buckets: dict) -> None:
+    conv = _table(connection, "conversions")
+    clicks = _table(connection, "clicks")
+    from_clause = conv.join(clicks, conv.c.click_id == clicks.c.id)
+    if group_by in _COLUMN_DIMENSIONS:
+        if group_by == "date":
+            column = clicks.c.date if date_mode == "click" else conv.c.date
+        else:
+            column = clicks.c[_COLUMN_DIMENSIONS[group_by]]
+        rows = connection.execute(
+            select(column, func.count(), func.sum(conv.c.payout_minor))
+            .select_from(from_clause)
+            .where(and_(*conds))
+            .group_by(column)
+        ).all()
+        for key, n, revenue in rows:
+            bucket = buckets[_clean_key(key)]
+            bucket["conversions"] += int(n or 0)
+            bucket["revenue_minor"] += int(revenue or 0)
+        return
+
+    extract = _python_key_extractor(group_by)
+    ts_column = clicks.c.occurred_at if date_mode == "click" else conv.c.occurred_at
+    rows = connection.execute(
+        select(clicks.c.geo_json, clicks.c.device_json, ts_column, conv.c.payout_minor)
+        .select_from(from_clause)
+        .where(and_(*conds))
+    ).all()
+    for geo_json, dev_json, occurred_at, payout in rows:
+        bucket = buckets[_clean_key(extract(geo_json, dev_json, occurred_at))]
+        bucket["conversions"] += 1
+        bucket["revenue_minor"] += int(payout or 0)
+
+
+def _dimension_labeler(connection: Connection, group_by: str, keys: Iterable) -> Callable:
+    """Build key -> label, prefetching catalog names in one query (no N+1)."""
+    table_name = _NAMED_DIMENSIONS.get(group_by)
+    names: dict = {}
+    ids = [k for k in keys if k is not None]
+    if table_name and ids:
+        table = _table(connection, table_name)
+        names = dict(connection.execute(
+            select(table.c.id, table.c.name).where(table.c.id.in_(ids))
+        ).all())
+
+    def _label(key) -> str:
+        if key is None:
+            return "—"
+        if table_name:
+            return names.get(key) or f"#{key}"
+        if group_by == "date" and hasattr(key, "isoformat"):
+            return key.isoformat()
+        if group_by == "hour":
+            return f"{int(key):02d}:00"
+        return str(key)
+
+    return _label
+
+
 def distribution(
     connection: Connection,
     *,
@@ -185,214 +401,72 @@ def distribution(
     campaign_id: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
-    top_n: int = 10,
+    top_n: int = 50,
     date_mode: str = "conversion",
     parent_filters: dict | None = None,
 ) -> dict:
-    """Aggregate clicks + conversions by a dimension, return chart payload + rows."""
+    """Aggregate clicks + conversions by a dimension, return chart payload + rows.
+
+    Every dimension gets both click and conversion metrics (conversions are
+    joined to their click, so geo/device/sub_id groupings work as well).
+    Date/hour rows are in natural order; other dimensions are ranked by clicks
+    and truncated to ``top_n``.
+    """
+    group_by = normalize_group_by(group_by)
     frm, to = _resolve_range(connection, date_from, date_to)
     date_mode = _normalize_date_mode(date_mode)
     clicks = _table(connection, "clicks")
-
-    direct = {
-        "date": clicks.c.date,
-        "source": clicks.c.source,
-        "keyword": clicks.c.keyword,
-        "creative": clicks.c.creative,
-        "sub_id_1": clicks.c.sub_id_1,
-        "sub_id_2": clicks.c.sub_id_2,
-        "sub_id_3": clicks.c.sub_id_3,
-        "stream": clicks.c.stream_id,
-        "offer": clicks.c.offer_id,
-        "campaign": clicks.c.campaign_id,
-    }.get(group_by)
-
-    conds = [clicks.c.date >= frm, clicks.c.date <= to, clicks.c.is_bot.is_(False)]
-    if campaign_id is not None:
-        conds.append(clicks.c.campaign_id == campaign_id)
-    if parent_filters:
-        if parent_filters.get("campaign_id") is not None:
-            conds.append(clicks.c.campaign_id == parent_filters["campaign_id"])
-        if parent_filters.get("stream_id") is not None:
-            conds.append(clicks.c.stream_id == parent_filters["stream_id"])
-        if parent_filters.get("offer_id") is not None:
-            conds.append(clicks.c.offer_id == parent_filters["offer_id"])
-
-    if direct is not None:
-        rows = connection.execute(
-            select(
-                direct, func.count(),
-                func.sum(clicks.c.is_unique.cast(Integer_)),
-                func.sum(clicks.c.cost_minor),
-            )
-            .where(and_(*conds))
-            .group_by(direct)
-            .order_by(func.count().desc())
-            .limit(top_n)
-        ).all()
-        buckets = [
-            {
-                "label": _format_dim_label(connection, group_by, r[0]),
-                "key": str(r[0]) if r[0] is not None else "",
-                "clicks": int(r[1] or 0),
-                "unique_clicks": int(r[2] or 0),
-                "cost_minor": int(r[3] or 0),
-            }
-            for r in rows
-        ]
-    else:
-        buckets = _distribution_from_json(connection, group_by, conds, clicks, top_n)
-
-    buckets = _attach_conversions(
-        connection, group_by, frm, to, campaign_id, buckets,
-        date_mode=date_mode, parent_filters=parent_filters,
-    )
-
-    rows = []
-    for b in buckets:
-        clicks_n = b["clicks"]
-        conversions = b.get("conversions", 0)
-        revenue = b.get("revenue_minor", 0)
-        cost = b.get("cost_minor", 0)
-        rows.append({
-            "label": b["label"],
-            "key": b.get("key", b["label"]),
-            "clicks": clicks_n,
-            "unique_clicks": b["unique_clicks"],
-            "conversions": conversions,
-            "cr": compute_cr(conversions, clicks_n),
-            "epc": compute_epc(revenue, clicks_n),
-            "roi": compute_roi(revenue, cost),
-            "revenue_minor": revenue,
-        })
-
-    labels = [r["label"] for r in rows]
-    values = [r["clicks"] for r in rows]
-    return {"labels": labels, "values": values, "rows": rows}
-
-
-def _distribution_from_json(connection, group_by, conds, clicks, top_n):
-    """Group by a field embedded in clicks.geo_json or clicks.device_json."""
-    dev_fields = {"os": "os", "browser": "browser", "device_type": "device_type"}
-    counter: dict[str, dict] = defaultdict(
-        lambda: {"clicks": 0, "unique_clicks": 0, "cost_minor": 0}
-    )
-    rows = connection.execute(
-        select(clicks.c.geo_json, clicks.c.device_json, clicks.c.is_unique, clicks.c.cost_minor)
-        .where(and_(*conds))
-    ).all()
-    for geo_json, dev_json, is_unique, cost in rows:
-        if group_by == "country":
-            try:
-                val = (json.loads(geo_json).get("country") if geo_json else None)
-            except (ValueError, TypeError):
-                val = None
-        else:
-            field = dev_fields[group_by]
-            try:
-                val = (json.loads(dev_json).get(field) if dev_json else None)
-            except (ValueError, TypeError):
-                val = None
-        key = str(val) if val else "—"
-        counter[key]["clicks"] += 1
-        if is_unique:
-            counter[key]["unique_clicks"] += 1
-        counter[key]["cost_minor"] += int(cost or 0)
-    ranked = sorted(counter.items(), key=lambda kv: kv[1]["clicks"], reverse=True)[:top_n]
-    return [{"label": k, "key": k, **v} for k, v in ranked]
-
-
-def _format_dim_label(connection: Connection, group_by: str, raw) -> str:
-    if raw is None:
-        return "—"
-    if group_by == "campaign":
-        campaigns = _table(connection, "cmp_campaigns")
-        row = connection.execute(
-            select(campaigns.c.name).where(campaigns.c.id == raw).limit(1)
-        ).first()
-        return row[0] if row else f"#{raw}"
-    if group_by == "stream":
-        streams = _table(connection, "cmp_streams")
-        row = connection.execute(
-            select(streams.c.name).where(streams.c.id == raw).limit(1)
-        ).first()
-        return row[0] if row else f"#{raw}"
-    if group_by == "offer":
-        offers = _table(connection, "cat_offers")
-        row = connection.execute(
-            select(offers.c.name).where(offers.c.id == raw).limit(1)
-        ).first()
-        return row[0] if row else f"#{raw}"
-    if group_by == "date" and hasattr(raw, "isoformat"):
-        return raw.isoformat()
-    return str(raw)
-
-
-def _attach_conversions(
-    connection,
-    group_by,
-    frm,
-    to,
-    campaign_id,
-    buckets,
-    *,
-    date_mode: str = "conversion",
-    parent_filters: dict | None = None,
-):
-    """Add conversions + revenue_minor to each bucket."""
-    if not buckets:
-        return buckets
-    date_mode = _normalize_date_mode(date_mode)
     conv = _table(connection, "conversions")
-    clicks = _table(connection, "clicks")
 
-    from_clause = conv.join(clicks, conv.c.click_id == clicks.c.id)
-    date_col = clicks.c.date if date_mode == "click" else conv.c.date
-    conds = [
-        date_col >= frm,
-        date_col <= to,
+    click_conds = [clicks.c.date >= frm, clicks.c.date <= to, clicks.c.is_bot.is_(False)]
+    conv_date = clicks.c.date if date_mode == "click" else conv.c.date
+    conv_conds = [
+        conv_date >= frm,
+        conv_date <= to,
         conv.c.status != "reject",
         clicks.c.is_bot.is_(False),
     ]
     if campaign_id is not None:
-        conds.append(conv.c.campaign_id == campaign_id)
-    if parent_filters:
-        if parent_filters.get("campaign_id") is not None:
-            conds.append(clicks.c.campaign_id == parent_filters["campaign_id"])
-        if parent_filters.get("stream_id") is not None:
-            conds.append(clicks.c.stream_id == parent_filters["stream_id"])
-        if parent_filters.get("offer_id") is not None:
-            conds.append(clicks.c.offer_id == parent_filters["offer_id"])
+        click_conds.append(clicks.c.campaign_id == campaign_id)
+        conv_conds.append(conv.c.campaign_id == campaign_id)
+    click_conds.extend(_parent_conditions(clicks, parent_filters))
+    conv_conds.extend(_parent_conditions(clicks, parent_filters))
 
-    conv_dim_map = {
-        "date": date_col,
-        "source": conv.c.source,
-        "offer": clicks.c.offer_id,
-        "campaign": conv.c.campaign_id,
-        "stream": clicks.c.stream_id,
-    }.get(group_by)
+    buckets: dict = defaultdict(_empty_bucket)
+    if group_by == "date":
+        for day in _date_range(frm, to):
+            buckets.setdefault(day, _empty_bucket())  # zero-fill the whole window
+    _aggregate_clicks(connection, group_by, click_conds, buckets)
+    _aggregate_conversions(connection, group_by, conv_conds, date_mode, buckets)
 
-    bucket_by_label = {b["label"]: b for b in buckets}
-    if conv_dim_map is not None:
-        rows = connection.execute(
-            select(conv_dim_map, func.count(), func.sum(conv.c.payout_minor))
-            .select_from(from_clause)
-            .where(and_(*conds))
-            .group_by(conv_dim_map)
-        ).all()
-        for val, n, rev in rows:
-            label = _format_dim_label(connection, group_by, val)
-            if label in bucket_by_label:
-                bucket_by_label[label]["conversions"] = int(n or 0)
-                bucket_by_label[label]["revenue_minor"] = int(rev or 0)
-    for b in buckets:
-        b.setdefault("conversions", 0)
-        b.setdefault("revenue_minor", 0)
-    return buckets
+    if group_by in _ORDERED_DIMENSIONS:
+        ordered = sorted(
+            buckets.items(), key=lambda kv: (kv[0] is None, kv[0] if kv[0] is not None else 0)
+        )
+    else:
+        ordered = sorted(
+            buckets.items(),
+            key=lambda kv: (kv[1]["clicks"], kv[1]["conversions"]),
+            reverse=True,
+        )[:top_n]
 
+    label_for = _dimension_labeler(connection, group_by, (k for k, _ in ordered))
+    rows = []
+    for key, bucket in ordered:
+        rows.append({
+            "label": label_for(key),
+            "key": str(key) if key is not None else "",
+            **report_metrics(**bucket),
+        })
 
-# SQLAlchemy integer literal type shim (used for cast on boolean sums).
-from sqlalchemy import Integer as Integer_  # noqa: E402
+    chart_rows = rows if group_by in _ORDERED_DIMENSIONS else rows[:_CHART_TOP_N]
+    return {
+        "labels": [r["label"] for r in chart_rows],
+        "values": [r["clicks"] for r in chart_rows],
+        "rows": rows,
+        "group_by": group_by,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Aggregated totals across the whole window (for KPI cards).
@@ -409,7 +483,7 @@ def _window_totals(connection, frm, to, campaign_id, date_mode: str = "conversio
     click_row = connection.execute(
         select(
             func.count(),
-            func.sum(clicks.c.is_unique.cast(Integer_)),
+            func.sum(clicks.c.is_unique.cast(Integer)),
             func.sum(clicks.c.cost_minor),
         ).where(and_(*cl_conds))
     ).first()
@@ -449,6 +523,10 @@ def _window_totals(connection, frm, to, campaign_id, date_mode: str = "conversio
 # Public entry points used by the web layer.
 # ---------------------------------------------------------------------------
 
+def _money_text(minor: int) -> str:
+    return f"{minor / 100:.2f}"
+
+
 def build_chart_payload(
     connection: Connection,
     *,
@@ -460,6 +538,7 @@ def build_chart_payload(
 ) -> dict:
     frm, to = _resolve_range(connection, date_from, date_to)
     date_mode = _normalize_date_mode(date_mode)
+    group_by = normalize_group_by(group_by)
     totals = _window_totals(connection, frm, to, campaign_id, date_mode)
     series = clicks_and_conversions_series(
         connection,
@@ -474,26 +553,29 @@ def build_chart_payload(
         date_mode=date_mode,
     )
 
-    cr = compute_cr(totals["conversions"], totals["clicks"])
-    epc_minor = compute_epc(totals["revenue_minor"], totals["clicks"])
-    roi = compute_roi(totals["revenue_minor"], totals["cost_minor"])
-
+    metrics = report_metrics(**totals)
     kpis = [
         {"label": "Клики", "value": totals["clicks"]},
         {"label": "Уникальные", "value": totals["unique_clicks"]},
         {"label": "Конверсии", "value": totals["conversions"]},
-        {"label": "CR", "value": f"{cr:.2f}%"},
-        {"label": "EPC", "value": f"{epc_minor / 100:.2f}"},
-        {"label": "ROI", "value": f"{roi:.1f}%"},
+        {"label": "CR", "value": f"{metrics['cr']:.2f}%"},
+        {"label": "EPC", "value": _money_text(metrics["epc"])},
+        {"label": "ROI", "value": f"{metrics['roi']:.1f}%"},
+        {"label": "Доход", "value": _money_text(metrics["revenue_minor"])},
+        {"label": "Расход", "value": _money_text(metrics["cost_minor"])},
+        {"label": "Прибыль", "value": _money_text(metrics["profit_minor"])},
+        {"label": "CPA", "value": _money_text(metrics["cpa"])},
     ]
     from opentracker.core.custom_metrics import build_custom_kpis
     kpis.extend(build_custom_kpis(connection, totals))
     return {
         "kpis": kpis,
+        "totals": metrics,
         "trend": series,
         "distribution": {"labels": dist["labels"], "values": dist["values"]},
         "rows": dist["rows"],
         "row_label": group_by,
+        "group_by": group_by,
         "date_mode": date_mode,
         "date_mode_note": _date_mode_note(date_mode),
     }
@@ -511,10 +593,6 @@ def _date_mode_note(date_mode: str) -> str:
     )
 
 
-def _filter_key_for_level(level: str) -> str:
-    return {"campaign": "campaign_id", "stream": "stream_id", "offer": "offer_id"}[level]
-
-
 def build_drilldown_payload(
     connection: Connection,
     *,
@@ -528,7 +606,7 @@ def build_drilldown_payload(
     """Nested report: campaign → stream → offer (up to 3 levels)."""
     parsed = parse_drilldown_levels(levels)
     if not parsed:
-        parsed = list(DRILLDOWN_LEVELS)
+        parsed = ["campaign", "stream", "offer"]
     date_mode = _normalize_date_mode(date_mode)
 
     def _build_level(
@@ -550,6 +628,7 @@ def build_drilldown_payload(
         for row in dist["rows"]:
             item = dict(row)
             item["level"] = level
+            item["children"] = []
             key = row.get("key")
             if remaining and key not in (None, "", "—"):
                 try:
@@ -558,12 +637,8 @@ def build_drilldown_payload(
                     dim_id = None
                 if dim_id is not None:
                     child_filters = dict(parent_filters or {})
-                    child_filters[_filter_key_for_level(level)] = dim_id
+                    child_filters[_DRILLDOWN_FILTER_KEYS[level]] = dim_id
                     item["children"] = _build_level(remaining[0], remaining[1:], child_filters)
-                else:
-                    item["children"] = []
-            else:
-                item["children"] = []
             rows.append(item)
         return rows
 
@@ -584,41 +659,50 @@ def dashboard_summary(connection: Connection) -> dict:
         connection, campaign_id=None, date_from=frm.isoformat(), date_to=to.isoformat()
     )
 
-    # Top campaigns by clicks.
+    # Top campaigns by clicks: one grouped query per table (no per-row lookups).
     clicks = _table(connection, "clicks")
     campaigns = _table(connection, "cmp_campaigns")
+    conv = _table(connection, "conversions")
     top_rows = connection.execute(
-        select(clicks.c.campaign_id, func.count())
+        select(clicks.c.campaign_id, func.count(), func.sum(clicks.c.cost_minor))
         .where(and_(clicks.c.date >= frm, clicks.c.date <= to, clicks.c.is_bot.is_(False)))
         .group_by(clicks.c.campaign_id)
         .order_by(func.count().desc())
         .limit(5)
     ).all()
-    top_campaigns = []
-    for cid, n in top_rows:
-        name_row = connection.execute(
-            select(campaigns.c.name).where(campaigns.c.id == cid)
-        ).first()
-        # conversions + revenue for this campaign in window
-        conv = _table(connection, "conversions")
-        cr = connection.execute(
-            select(func.count(), func.sum(conv.c.payout_minor)).where(
-                and_(
-                    conv.c.campaign_id == cid,
+    campaign_ids = [row[0] for row in top_rows]
+    names: dict = {}
+    conv_by_campaign: dict = {}
+    if campaign_ids:
+        names = dict(connection.execute(
+            select(campaigns.c.id, campaigns.c.name).where(campaigns.c.id.in_(campaign_ids))
+        ).all())
+        conv_by_campaign = {
+            cid: (int(n or 0), int(rev or 0))
+            for cid, n, rev in connection.execute(
+                select(conv.c.campaign_id, func.count(), func.sum(conv.c.payout_minor))
+                .where(and_(
+                    conv.c.campaign_id.in_(campaign_ids),
                     conv.c.date >= frm,
                     conv.c.date <= to,
                     conv.c.status != "reject",
-                )
-            )
-        ).first()
-        conv_n = int(cr[0] or 0) if cr else 0
-        rev = int(cr[1] or 0) if cr else 0
+                ))
+                .group_by(conv.c.campaign_id)
+            ).all()
+        }
+
+    top_campaigns = []
+    for cid, n, cost in top_rows:
+        conv_n, rev = conv_by_campaign.get(cid, (0, 0))
+        cost_minor = int(cost or 0)
         top_campaigns.append({
-            "name": name_row[0] if name_row else f"#{cid}",
+            "name": names.get(cid) or f"#{cid}",
             "clicks": int(n),
             "conversions": conv_n,
             "cr": compute_cr(conv_n, int(n)),
             "revenue_minor": rev,
+            "cost_minor": cost_minor,
+            "profit_minor": rev - cost_minor,
         })
 
     return {
@@ -626,6 +710,8 @@ def dashboard_summary(connection: Connection) -> dict:
         "unique_clicks": totals["unique_clicks"],
         "conversions": totals["conversions"],
         "revenue_minor": totals["revenue_minor"],
+        "cost_minor": totals["cost_minor"],
+        "profit_minor": totals["revenue_minor"] - totals["cost_minor"],
         "currency": "USD",
         "trend": series,
         "top_campaigns": top_campaigns,

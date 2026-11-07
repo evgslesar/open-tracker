@@ -9,11 +9,20 @@ from sqlalchemy.engine import Connection
 from opentracker.core import clicks as clicks_mod
 from opentracker.core import outgoing_postback, streams
 from opentracker.core.binding import load_binding, save_binding
+from opentracker.core.costs import click_cost_minor
 from opentracker.core.traffic_log import TrafficLog, save_traffic_log
 
 
 def _table(connection: Connection, name: str):
     return connection.engine._opentracker_metadata.tables[name]
+
+
+def billable_click_cost(campaign_m, params: dict[str, str], context: dict) -> int:
+    """Click cost under the campaign cost model; bots carry no cost because
+    reports exclude them (the spend would silently disappear)."""
+    if context.get("is_bot"):
+        return 0
+    return click_cost_minor(campaign_m, params)
 
 
 @dataclass(frozen=True)
@@ -153,7 +162,7 @@ class SyncIngestor:
                 offer_id=resolution.offer_id,
                 landing_id=resolution.landing_id,
                 context=context,
-                cost_minor=0,
+                cost_minor=billable_click_cost(campaign_m, params, context),
                 uniqueness_mode=campaign_m["uniqueness_mode"] or "cookie",
             )
             if campaign_m.get("binding_enabled") and stream_id is not None:

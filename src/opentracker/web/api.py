@@ -173,9 +173,36 @@ def campaign_create(user: ApiUser, request: Request, body: dict):
             notes=body.get("notes"),
             trafficback_url=body.get("trafficback_url"),
             created_by=user.user_id,
+            **_cost_values(body),
         ))
         cid = result.inserted_primary_key[0]
         return _one(conn, "cmp_campaigns", cid)
+
+
+def _minor_units(value, field: str) -> int:
+    """A non-negative integer amount in minor units, or 422."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise HTTPException(
+            HTTP_422_UNPROCESSABLE_CONTENT, f"{field} must be a non-negative integer"
+        )
+    return value
+
+
+def _cost_values(body: dict) -> dict:
+    """cost_model / cost_value_minor columns present in a request body."""
+    from opentracker.core.costs import COST_MODELS
+
+    values: dict = {}
+    if "cost_model" in body:
+        if body["cost_model"] not in COST_MODELS:
+            raise HTTPException(
+                HTTP_422_UNPROCESSABLE_CONTENT,
+                f"cost_model must be one of {', '.join(COST_MODELS)}",
+            )
+        values["cost_model"] = body["cost_model"]
+    if "cost_value_minor" in body:
+        values["cost_value_minor"] = _minor_units(body["cost_value_minor"], "cost_value_minor")
+    return values
 
 
 @router.patch("/campaigns/{campaign_id}")
@@ -197,9 +224,36 @@ def campaign_update(user: ApiUser, request: Request, campaign_id: int, body: dic
                 values[k] = body[k]
         if "slug" in body:
             values["slug"] = unique_slug(conn, body["slug"], exclude_id=campaign_id)
+        values.update(_cost_values(body))
         if values:
             conn.execute(campaigns.update().where(campaigns.c.id == campaign_id).values(**values))
         return _one(conn, "cmp_campaigns", campaign_id)
+
+
+@router.post("/campaigns/{campaign_id}/costs")
+def campaign_update_costs(user: ApiUser, request: Request, campaign_id: int, body: dict):
+    """Set the total traffic cost for a date range (spread over its clicks).
+
+    Body: {"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD", "cost_minor": int}.
+    """
+    from opentracker.core.costs import update_campaign_costs
+
+    try:
+        require_write_access(user)
+    except PermissionDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
+    cost_minor = _minor_units(body.get("cost_minor"), "cost_minor")
+    with transaction(request.app.state.engine) as conn:
+        if _one(conn, "cmp_campaigns", campaign_id) is None:
+            raise HTTPException(HTTP_404_NOT_FOUND, "campaign not found")
+        result = update_campaign_costs(
+            conn, campaign_id=campaign_id,
+            date_from=body.get("date_from"), date_to=body.get("date_to"),
+            total_cost_minor=cost_minor,
+        )
+    if not result["ok"]:
+        raise HTTPException(HTTP_422_UNPROCESSABLE_CONTENT, result["error"])
+    return result
 
 
 @router.delete("/campaigns/{campaign_id}")

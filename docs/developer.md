@@ -16,6 +16,7 @@
 - [Outgoing S2S](#outgoing-s2s)
 - [Traffic log и симуляция](#traffic-log-и-симуляция)
 - [Click API v3](#click-api-v3)
+- [Расходы (cost models)](#расходы-cost-models)
 - [Статистика и отчёты](#статистика-и-отчёты)
 - [Интеграции](#интеграции)
 - [Публичное API](#публичное-api)
@@ -100,6 +101,9 @@ src/opentracker/
 │   ├── landings.py        # LP API helpers
 │   ├── offers.py          # health check, conversion cap
 │   ├── conversion_cap.py  # cap_daily + alternative offer
+│   ├── costs.py           # cost models, ручное обновление расходов
+│   ├── custom_metrics.py  # пользовательские метрики (безопасный AST-вычислитель)
+│   ├── health_monitor.py  # health-check потоков, auto-disable/webhook
 │   ├── integrations.py    # пресеты, cost import
 │   ├── stats.py           # build_chart_payload(), drilldown
 │   ├── click_log.py       # фильтры + пагинация кликов
@@ -148,7 +152,7 @@ src/opentracker/
 | `cat_offers` | Офферы (+ `cap_daily`, `alternative_offer_id`) |
 | `cat_landings` | Лендинги |
 | `cat_groups`, `cat_group_items` | Группы офферов/лендингов |
-| `cmp_campaigns` | Кампании (+ `click_api_token`, `binding_enabled`) |
+| `cmp_campaigns` | Кампании (+ `click_api_token`, `binding_enabled`, `cost_model`, `cost_value_minor`) |
 | `cmp_streams` | Потоки (+ `stream_type`: forced/regular/default) |
 | `cmp_stream_filters` | Условия фильтрации потока |
 | `cmp_stream_targets` | Weight/A/B targets (offer/landing/group) |
@@ -204,12 +208,16 @@ opentracker init-db
    - `forced` → по position, без weight;
    - `regular` → фильтры + caps + расписание + weight/ab;
    - `default` → catch-all;
-   - fallback → `default_action` кампании.
+   - fallback → `default_action` кампании (`404` / trafficback URL, `blank`, `text`,
+     `redirect` на `default_action_url`); применяется и когда у кампании нет ни одного потока.
    - User binding (`binding.py`) — returning visitor идёт в bound stream/LP/offer.
    - Conversion cap (`conversion_cap.py`) — оффер с достигнутым cap → alternative.
 
 3. **`clicks.record_click()`** — INSERT в `clicks`, upsert `visitors`, инкремент
-   `stats_clicks_daily` (как `reg_*_totals` в open-erp).
+   `stats_clicks_daily` (как `reg_*_totals` в open-erp). Стоимость клика
+   (`clicks.cost_minor`) считается по cost model кампании, см. [Расходы](#расходы-cost-models).
+   Уникальность: `cookie` — по cookie `ot_visitor`, `ip` — только по IP (UA не учитывается),
+   `ip_ua` — по паре IP + User-Agent.
 
 4. **`placeholders.substitute()`** — подстановка макросов в target URL.
 
@@ -230,7 +238,11 @@ class ClickIngestor(Protocol):
 - `/click`, `/click_api/v3` — 600 req/min на IP.
 - `/postback` — 120 req/min на IP.
 
-Реализация: `core/ratelimit.py` (in-memory, per-process).
+- `/pixel.gif` — тот же лимит, что и `/postback`.
+
+Реализация: `core/ratelimit.py` (in-memory, per-process, скользящее окно на `deque`).
+Раз в 5 минут простаивающие бакеты удаляются, поэтому память не растёт с числом
+уникальных IP. Для нескольких инстансов нужен общий лимитер (Redis) — пока не реализован.
 
 ### Visitor cookie
 
@@ -326,19 +338,40 @@ url = substitute("https://net.com/?cid={sub_id_5}&tid={click_id}", click_id, con
 | click_id | subid, sub_id_1 |
 | transaction_id | tid, order_id |
 | payout / revenue | cost, sum |
-| status | — |
+| status | state, goal_status |
+| key | secret, token (секрет постбека, см. ниже) |
 
 ### Маппинг статусов
 
 | Входящий | Внутренний |
 |---|---|
 | sale, approved, paid | sale |
-| lead, pending, trial | lead |
+| lead, pending, trial, hold, on_hold, processing | lead |
 | reject, declined, refunded | reject |
 | rebill, recurring | rebill |
 
-`reject` не увеличивает revenue. Дедуп по `(click_id, transaction_id)` — повтор
-возвращает `{"status": "duplicate"}`.
+`reject` не увеличивает revenue.
+
+### Повторный postback и смена статуса
+
+Ключ конверсии — `(click_id, transaction_id)`. Повтор с тем же ключом:
+
+- без `status`/`payout` или с теми же значениями → `{"status": "duplicate"}`;
+- с новым статусом или выплатой (например, `pending` → `approved`) → существующая строка
+  обновляется, итоги `stats_conversions_daily` переносятся из старого статуса в новый
+  (на исходную дату конверсии), cost CPA/RevShare пересчитывается, ответ — `reason="updated"`.
+  Outgoing postback / webhook / CAPI срабатывают повторно только при смене статуса.
+
+### Секрет постбека
+
+`Настройки → Секрет постбека` (`sys_settings.postback_secret`). Если задан, `/postback`
+и `/pixel.gif` принимают только запросы с `?key=<секрет>` (также `secret`, `token`).
+Сравнение — `secrets.compare_digest`. Без ключа `/postback` отвечает 403, `/pixel.gif`
+отдаёт GIF, но ничего не записывает. Секрет вырезается из `conversions.raw_json`.
+
+```python
+from opentracker.core.postback import get_postback_secret, set_postback_secret
+```
 
 ### Pixel fallback
 
@@ -362,6 +395,22 @@ url = substitute("https://net.com/?cid={sub_id_5}&tid={click_id}", click_id, con
 - `external_id_param` — имя параметра click ID источника (default: `external_id`).
 
 Лог отправок — таблица `outgoing_postbacks`.
+
+### Health monitor
+
+`core/health_monitor.py` → `check_stream_health(conn, stream_id, url_cache=...)` проверяет
+все URL потока: оффер/лендинг потока **и** targets ротации. Поток считается живым, если
+отвечает хотя бы один target (`detail="1/2 ok ..."`); поток без проверяемого URL
+(action-поток) — `ok`, `detail="no_checkable_url"`. При падении — `health_action`
+(`disable` или `webhook` на `health_failure_webhook_url`). `url_cache` переиспользует
+результаты проверки одного URL в пределах прогона.
+
+### ZIP-лендинги
+
+`landing_serve.extract_landing_zip(landing_id, data)` сначала проверяет архив целиком
+(валидный ZIP, без zip-slip путей, ≤ `MAX_ZIP_MEMBERS` файлов и ≤ `MAX_ZIP_UNPACKED_BYTES`
+в распакованном виде) и только потом заменяет файлы лендинга. Неудачная загрузка
+оставляет предыдущую версию нетронутой.
 
 ---
 
@@ -410,6 +459,42 @@ GET /click_api/v3?token=<campaign_token>&info=1&log=1
 
 ---
 
+## Расходы (cost models)
+
+Модуль: `core/costs.py`. Все расходы хранятся на клике (`clicks.cost_minor`) и
+зеркалируются в `stats_clicks_daily.cost_minor`, поэтому любой отчёт (по гео, устройству,
+sub_id…) видит cost/profit/ROI без отдельной таблицы.
+
+| `cost_model` | Когда начисляется | `cost_value_minor` |
+|---|---|---|
+| `none` | Только ручное обновление / cost import | 0 |
+| `cpc` | На каждый не-бот клик | сумма за клик, minor units |
+| `cpa` | На конверсию `sale` / `lead` | сумма за конверсию, minor units |
+| `revshare` | На конверсию `sale` / `lead` / `rebill` | процент от payout в basis points (30% = 3000) |
+| `auto` | Из query-параметра клика `cost` или `cpc` | 0 |
+
+Бот-клики никогда не получают cost. При смене статуса конверсии (например, в `reject`)
+cost CPA/RevShare пересчитывается через `add_click_cost()` с дельтой.
+
+```python
+from opentracker.core.costs import cost_settings_from_input, parse_money_minor
+
+cost_settings_from_input("revshare", "30")   # {"cost_model": "revshare", "cost_value_minor": 3000}
+parse_money_minor("1,25")                    # 125; None для некорректного ввода
+```
+
+### Ручное обновление расходов
+
+`update_campaign_costs(conn, campaign_id=..., date_from=..., date_to=..., total_cost_minor=...)`
+распределяет сумму поровну по не-бот кликам периода (остаток — по 1 minor unit самым ранним
+кликам) и **заменяет** прежний click-cost; cost конверсий (CPA/RevShare) сохраняется.
+Операция идемпотентна. Ошибки: `invalid_date`, `negative_cost`, `no_clicks`.
+
+- Админка: блок «Обновить расходы» на форме кампании → `POST /campaigns/{id}/costs`.
+- API: `POST /api/v1/campaigns/{id}/costs` с `{"date_from", "date_to", "cost_minor"}`.
+
+---
+
 ## Статистика и отчёты
 
 Модуль: `core/stats.py`.
@@ -423,17 +508,31 @@ build_chart_payload(
     campaign_id=None,
     date_from="2026-07-01",
     date_to="2026-07-31",
-    group_by="date",          # 10 измерений
+    group_by="date",          # см. GROUP_BY_KEYS
     date_mode="conversion",   # click | conversion
 ) -> {
     "kpis": [{"key", "label", "value", "format"}, ...],
     "trend": {"labels", "clicks", "conversions", "revenue"},
     "distribution": {"labels", "values"},
-    "rows": [{"group", "clicks", "unique_clicks", "conversions", "cr", "epc", "roi", ...}],
+    "rows": [{"label", "key", "clicks", "unique_clicks", "conversions", "cr", "epc", "roi",
+              "cost_minor", "profit_minor", "cpc", "cpa", ...}],
 }
 ```
 
-**Группировки:** date, campaign, stream, offer, country, source, keyword, os, browser, device.
+**Группировки** (`stats.GROUP_BY_KEYS`):
+
+| Тип | Ключи | Как считается |
+|---|---|---|
+| Колонки `clicks` | date, campaign, stream, offer, landing, source, keyword, creative, sub_id_1..3, external_id, language | SQL `GROUP BY` |
+| Гео (`geo_json`) | country, region, city, isp, connection_type | агрегация в Python |
+| Устройство (`device_json`) | device_type (alias `device`), os, os_version, browser, browser_version, brand, model | агрегация в Python |
+| Время | hour | из `occurred_at` |
+
+Неизвестный `group_by` нормализуется в `date` (`normalize_group_by()`), поэтому значение
+из запроса никогда не попадает в SQL напрямую. Конверсии и cost доступны для **всех**
+измерений: конверсии джойнятся к кликам по `click_id`. `date` и `hour` сортируются по
+ключу и не обрезаются до top-N. Названия кампаний/потоков/офферов/лендингов подтягиваются
+одним запросом на измерение (без N+1).
 
 **date_mode:**
 - `click` — метрики по дате клика;
@@ -459,6 +558,18 @@ build_drilldown_payload(conn, levels="campaign,stream,offer", ...)
 | RPC | revenue / clicks |
 | ROI | (revenue − spend) / spend × 100 |
 | CPA | spend / conversions |
+| Profit | revenue − spend |
+
+### Пользовательские метрики
+
+`core/custom_metrics.py`: формулы вида `#revenue / #clicks * 1000` с переменными
+`#clicks, #unique_clicks, #conversions, #revenue, #cost, #profit`.
+Формула разбирается через `ast` и вычисляется по белому списку узлов (числа,
+`+ - * /`, скобки, унарный минус); `eval()` не используется, возведение в степень
+недоступно. Любая ошибка (неизвестная переменная, деление на 0, атрибуты, вызовы,
+нечисловой результат) → `None`.
+
+Метрики дашборда и отчётов считает одна функция `stats.report_metrics()`.
 
 Деньги в API — minor units; в UI — через Jinja-фильтр `money`.
 
@@ -497,7 +608,11 @@ create_source_from_preset(conn, slug="facebook", name="FB Main", api_key="...")
 POST /api/integrations/cost-import/{source_id}?date_from=2026-07-01&date_to=2026-07-02
 ```
 
-Тянет дневной spend из API источника, распределяет на `stats_clicks_daily.spend_minor`.
+Тянет дневной spend из API источника, суммирует строки по `(campaign_id, date)` и для
+каждого дня вызывает `costs.update_campaign_costs()` — расход ложится на `clicks.cost_minor`
+(и зеркало в `stats_clicks_daily`). Повторный импорт того же дня перезаписывает, а не
+удваивает расход. Строки для кампаний чужого источника игнорируются. Ответ:
+`{"ok", "rows_fetched", "applied"}`.
 
 ---
 
@@ -516,9 +631,12 @@ GET /click/{campaign_slug}?source=fb&sub_id_1=123&log=1&dry_run=1
 ### Postback
 
 ```
-GET /postback?click_id=<id>&payout=15.50&status=sale&tid=tx001
+GET /postback?click_id=<id>&payout=15.50&status=sale&tid=tx001[&key=<секрет>]
 POST /postback  (form или JSON body)
 ```
+
+Ответы: `201 created`, `200 duplicate|updated`, `403 forbidden` (неверный секрет),
+`404 click_not_found`, `422 no_click_id`, `429 rate_limited`.
 
 ### LP API
 
@@ -568,9 +686,10 @@ GET /health  → {"status": "ok"}
 | GET | `/whoami` | Текущий пользователь |
 | GET | `/campaigns` | Список кампаний |
 | GET | `/campaigns/{id}` | Кампания |
-| POST | `/campaigns` | Создать |
+| POST | `/campaigns` | Создать (`cost_model`, `cost_value_minor` — опционально) |
 | PATCH | `/campaigns/{id}` | Обновить |
 | DELETE | `/campaigns/{id}` | Удалить (+ streams, filters) |
+| POST | `/campaigns/{id}/costs` | Ручное обновление расходов за период |
 | GET | `/campaigns/{id}/streams` | Потоки кампании |
 | POST | `/campaigns/{id}/streams` | Создать поток |
 | GET | `/campaigns/{id}/simulate` | Dry-run ingest |
@@ -666,8 +785,8 @@ GeoIP: положить `GeoLite2-City.mmdb` и `GeoLite2-ASN.mmdb` в `geoip/`.
 
 - Каталоги: `locales/{ru,en}/LC_MESSAGES/messages.po`
 - Исходный язык: **ru** (ru = 1:1, en = перевод)
-- Шаблоны: `{{ _('Строка') }}`
-- Компиляция: `opentracker compile-translations`
+- Шаблоны: `{{ _('Строка') }}`; каждая новая строка шаблона добавляется в **оба** `.po`
+- Компиляция: `opentracker compile-translations` (`.mo` коммитятся вместе с `.po`)
 - Выбор локали: `web/locale.py` (cookie `lang` → Accept-Language → default)
 
 ---
@@ -675,7 +794,7 @@ GeoIP: положить `GeoLite2-City.mmdb` и `GeoLite2-ASN.mmdb` в `geoip/`.
 ## Тестирование
 
 ```bash
-python -m pytest -q              # 200 тестов
+python -m pytest -q              # ~290 тестов
 python -m pytest tests/test_ingest.py -v
 ruff check src/opentracker tests
 ```
@@ -700,6 +819,8 @@ ruff check src/opentracker tests
 | LP API | test_landings.py |
 | Интеграции | test_integrations.py |
 | Hardening | test_hardening.py |
+| Cost models, обновление расходов, cost import | test_costs.py |
+| Регрессии аудита (fallback, уникальность, отчёты, health, ZIP, caps, rate limit) | test_audit_regressions.py |
 
 ---
 
@@ -718,7 +839,10 @@ opentracker run --host 0.0.0.0 --port 8080
 Рекомендации:
 
 - Reverse proxy (nginx/caddy) с TLS перед Uvicorn.
-- `X-Forwarded-For` для корректного IP (используется в ingest и rate-limit).
+- `X-Forwarded-For` для корректного IP (используется в ingest и rate-limit). Заголовок
+  принимается без проверки доверенного прокси, поэтому трекер не должен быть доступен
+  напрямую в обход reverse proxy — иначе клиент может подменить IP.
+- Задать секрет постбека (Настройки) и указывать `&key=...` в postback URL сетей.
 - PostgreSQL при >10k кликов/день; ClickHouse — фаза C в roadmap.
 - Регулярный backup `data/open_tracker.db` или PG dump.
 - Сменить пароль дефолтного админа сразу после `init-db`.

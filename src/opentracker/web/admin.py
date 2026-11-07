@@ -112,7 +112,10 @@ def _campaign_routes(app: FastAPI) -> None:
         is_active: bool = Form(False),
         trafficback_url: str = Form(""),
         notes: str = Form(""),
+        cost_model: str = Form("none"), cost_value: str = Form(""),
     ):
+        from opentracker.core.costs import cost_settings_from_input
+
         engine = app.state.engine
         with transaction(engine) as conn:
             campaigns = _table(conn, "cmp_campaigns")
@@ -128,6 +131,7 @@ def _campaign_routes(app: FastAPI) -> None:
                 is_active=is_active,
                 trafficback_url=trafficback_url or None,
                 notes=notes or None, created_by=context.user_id,
+                **cost_settings_from_input(cost_model, cost_value),
             )).inserted_primary_key[0]
             from opentracker.core.audit import log_audit
 
@@ -183,7 +187,10 @@ def _campaign_routes(app: FastAPI) -> None:
         is_active: bool = Form(False),
         trafficback_url: str = Form(""),
         notes: str = Form(""),
+        cost_model: str = Form("none"), cost_value: str = Form(""),
     ):
+        from opentracker.core.costs import cost_settings_from_input
+
         engine = app.state.engine
         with transaction(engine) as conn:
             campaigns = _table(conn, "cmp_campaigns")
@@ -196,8 +203,43 @@ def _campaign_routes(app: FastAPI) -> None:
                 is_active=is_active,
                 trafficback_url=trafficback_url or None,
                 notes=notes or None,
+                **cost_settings_from_input(cost_model, cost_value),
             ))
         return _toast(f"/campaigns/{campaign_id}", "Кампания сохранена")
+
+    @app.post("/campaigns/{campaign_id}/costs")
+    def campaign_update_costs(
+        campaign_id: int, context: WriteContext,
+        date_from: str = Form(...), date_to: str = Form(...),
+        total_cost: str = Form(...),
+    ):
+        from opentracker.core.costs import parse_money_minor, update_campaign_costs
+
+        total_minor = parse_money_minor(total_cost)
+        if total_minor is None:
+            return _toast(f"/campaigns/{campaign_id}", "Некорректная сумма")
+        engine = app.state.engine
+        with transaction(engine) as conn:
+            result = update_campaign_costs(
+                conn, campaign_id=campaign_id, date_from=date_from,
+                date_to=date_to, total_cost_minor=total_minor,
+            )
+            if result["ok"]:
+                from opentracker.core.audit import log_audit
+
+                log_audit(
+                    conn, user_id=context.user_id, object_type="campaign",
+                    object_id=campaign_id, operation="update_costs",
+                    after={"date_from": date_from, "date_to": date_to,
+                           "cost_minor": total_minor},
+                )
+        if not result["ok"]:
+            message = {
+                "no_clicks": "Нет кликов за выбранный период",
+                "invalid_date": "Некорректная дата",
+            }.get(result["error"], "Некорректная сумма")
+            return _toast(f"/campaigns/{campaign_id}", message)
+        return _toast(f"/campaigns/{campaign_id}", "Расходы обновлены")
 
     @app.post("/campaigns/{campaign_id}/regenerate-click-token")
     def campaign_regenerate_click_token(campaign_id: int, context: WriteContext):
@@ -1167,17 +1209,20 @@ def _settings_routes(app: FastAPI) -> None:
     def settings_page(request: Request, context: CurrentContext):
         from opentracker.core.custom_metrics import list_conversion_types, list_custom_metrics
         from opentracker.core.health_monitor import get_health_webhook_url
+        from opentracker.core.postback import get_postback_secret
         from opentracker.core.webhooks import get_webhook_url
 
         engine = app.state.engine
         with transaction(engine) as conn:
             webhook_url = get_webhook_url(conn)
             health_webhook_url = get_health_webhook_url(conn)
+            postback_secret = get_postback_secret(conn)
             metrics = list_custom_metrics(conn)
             conv_types = list_conversion_types(conn)
         return _render(request, "settings/form.html", context, {
             "webhook_url": webhook_url or "",
             "health_webhook_url": health_webhook_url or "",
+            "postback_secret": postback_secret or "",
             "custom_metrics": metrics,
             "conversion_types": conv_types,
         })
@@ -1187,14 +1232,17 @@ def _settings_routes(app: FastAPI) -> None:
         request: Request, context: WriteContext,
         webhook_url: str = Form(""),
         health_webhook_url: str = Form(""),
+        postback_secret: str = Form(""),
     ):
         from opentracker.core.health_monitor import set_health_webhook_url
+        from opentracker.core.postback import set_postback_secret
         from opentracker.core.webhooks import set_webhook_url
 
         engine = app.state.engine
         with transaction(engine) as conn:
             set_webhook_url(conn, webhook_url.strip() or None)
             set_health_webhook_url(conn, health_webhook_url.strip() or None)
+            set_postback_secret(conn, postback_secret)
         return _toast("/settings", "Настройки сохранены")
 
     @app.post("/settings/metrics/new")

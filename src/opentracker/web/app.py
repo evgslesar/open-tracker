@@ -4,7 +4,7 @@ import json
 from html import escape
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -65,9 +65,31 @@ CurrentContext = Annotated[RequestContext, Depends(current_context)]
 
 
 def safe_redirect_path(next_path: str | None) -> str:
-    if not next_path or not next_path.startswith("/") or next_path.startswith("//"):
+    # Only same-origin relative paths; "//host" and "/\host" are protocol-relative
+    # redirects in browsers.
+    if (
+        not next_path
+        or not next_path.startswith("/")
+        or next_path.startswith(("//", "/\\"))
+    ):
         return "/"
     return next_path
+
+
+def _referer_path(referer: str | None, host: str | None) -> str:
+    """Path + query of a same-host Referer, for "go back" redirects.
+
+    A Referer from another host falls back to "/" (no open redirect).
+    """
+    if not referer:
+        return "/"
+    parts = urlsplit(referer)
+    if parts.netloc and parts.netloc != (host or ""):
+        return "/"
+    path = parts.path or "/"
+    if parts.query:
+        path = f"{path}?{parts.query}"
+    return safe_redirect_path(path)
 
 
 def _optional_int(value: str | int | None) -> int | None:
@@ -206,8 +228,10 @@ def _register_auth_routes(app: FastAPI) -> None:
 
     @app.get("/set-locale/{locale}")
     def set_locale(request: Request, locale: str):
-        referer = request.headers.get("referer", "/")
-        response = RedirectResponse(safe_redirect_path(referer), status_code=303)
+        referer = request.headers.get("referer")
+        response = RedirectResponse(
+            _referer_path(referer, request.headers.get("host")), status_code=303
+        )
         set_locale_cookie(response, locale)
         return response
 
@@ -443,6 +467,8 @@ def _register_postback_routes(app: FastAPI) -> None:
             )
         if result.reason == "no_click_id":
             return JSONResponse({"status": "no_click_id"}, status_code=422)
+        if result.reason == "forbidden":
+            return JSONResponse({"status": "forbidden"}, status_code=403)
         code = 201 if result.created else 200
         return JSONResponse(
             {
@@ -457,10 +483,15 @@ def _register_postback_routes(app: FastAPI) -> None:
     def pixel(request: Request):
         """1x1 transparent image pixel for client-side conversion tracking."""
         from opentracker.core.postback import TRANSPARENT_GIF, process_postback
+        from opentracker.core.ratelimit import is_limited
 
         engine = request.app.state.engine
         params = {k: v for k, v in request.query_params.items()}
-        if params:
+        ip = _client_ip(request)
+        # Same flood guard as /postback; the pixel still answers with the GIF so
+        # the page never shows a broken image.
+        limited = bool(ip) and is_limited("postback", ip, max_hits=120, window_seconds=60)
+        if params and not limited:
             with transaction(engine) as conn:
                 process_postback(conn, params)
         return Response(
@@ -826,6 +857,11 @@ def _register_integration_routes(app: FastAPI) -> None:
         date_to: str = Form(...),
     ):
         from opentracker.core.integrations import import_costs
+
+        try:
+            require_write_access(context)
+        except PermissionDenied as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
 
         engine = app.state.engine
         with transaction(engine) as conn:

@@ -278,6 +278,11 @@ def campaign_tables(metadata: MetaData) -> None:
         Column("binding_enabled", Boolean, default=False, nullable=False),
         # Click API v3 token (KClient / server-side ingest).
         Column("click_api_token", String(64), nullable=True, unique=True, index=True),
+        # Traffic cost model: none / cpc / cpa / revshare / auto (core/costs.py).
+        # cost_value_minor is minor units for cpc/cpa and basis points for
+        # revshare (3000 = 30% of the payout).
+        Column("cost_model", String(20), nullable=False, default="none"),
+        Column("cost_value_minor", Integer, nullable=False, default=0),
         Column("is_active", Boolean, default=True, nullable=False),
         Column("notes", Text, nullable=True),
         Column("tags", JSON, nullable=True),
@@ -460,6 +465,9 @@ def event_tables(metadata: MetaData) -> None:
         Column("status", String(20), nullable=False, default="sale"),
         # Revenue/payout in minor units (positive; reject may carry 0 or negative adjustment).
         Column("payout_minor", Integer, nullable=False, default=0),
+        # CPA / RevShare traffic cost this conversion added to its click
+        # (kept so a status change can reverse it exactly).
+        Column("cost_minor", Integer, nullable=False, default=0),
         Column("currency", String(3), nullable=False, default="USD"),
         Column("sub_id_1", String(255), nullable=True),
         Column("source", String(255), nullable=True),
@@ -731,12 +739,14 @@ def sync_schema_columns(engine: Engine, metadata: MetaData) -> None:
                 default_sql = ""
                 if col.default is not None:
                     arg = getattr(col.default, "arg", None)
-                    if isinstance(arg, str):
+                    # bool before int: bool is an int subclass. TRUE/FALSE
+                    # literals work on both SQLite (3.23+) and PostgreSQL.
+                    if isinstance(arg, bool):
+                        default_sql = f" DEFAULT {'TRUE' if arg else 'FALSE'}"
+                    elif isinstance(arg, str):
                         default_sql = f" DEFAULT '{arg}'"
                     elif isinstance(arg, (int, float)):
                         default_sql = f" DEFAULT {arg}"
-                    elif isinstance(arg, bool):
-                        default_sql = f" DEFAULT {1 if arg else 0}"
                 ddl = (
                     f"ALTER TABLE {table_name} ADD COLUMN {col.name} "
                     f"{type_sql}{nullable}{default_sql}"

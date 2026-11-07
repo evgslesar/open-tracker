@@ -84,12 +84,31 @@
            class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-cookie_ttl_hours">
     <p class="text-xs text-slate-400 mt-1">{{ _('Срок жизни привязки visitor → stream/offer') }}</p>
   </div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div>
+      <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Модель стоимости') }}</label>
+      {% set current_model = campaign.cost_model if campaign and campaign.cost_model else 'none' %}
+      <select name="cost_model" class="w-full rounded-lg border border-surface-border px-3 py-2" data-testid="field-cost_model">
+        {% for value, label in [('none', _('Нет (ручное обновление / импорт)')), ('cpc', 'CPC'), ('cpa', 'CPA'), ('revshare', 'RevShare'), ('auto', _('Авто (параметр cost в URL)'))] %}
+        <option value="{{ value }}" {{ 'selected' if current_model == value }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-sm font-medium text-slate-700 mb-1">{{ _('Значение стоимости') }}</label>
+      <input type="text" inputmode="decimal" name="cost_value"
+             value="{{ '%.2f'|format((campaign.cost_value_minor or 0) / 100) if campaign else '' }}"
+             placeholder="0.05"
+             class="w-full rounded-lg border border-surface-border px-3 py-2 num" data-testid="field-cost_value">
+      <p class="text-xs text-slate-400 mt-1">{{ _('CPC/CPA — сумма за клик/конверсию, RevShare — процент от выплаты') }}</p>
+    </div>
+  </div>
 
   <div class="flex gap-3 pt-2">
     <button type="submit" class="bg-primary hover:bg-primary-dark text-white px-5 py-2 rounded-lg font-medium" data-testid="save">{{ _('Сохранить') }}</button>
     {% if campaign %}
     <button type="submit" formaction="/campaigns/{{ campaign.id }}/delete" formmethod="post"
-            onclick="return confirm('{{ _('Удалить') }}?')"
+            data-confirm="{{ _('Удалить') }}?" onclick="return confirm(this.dataset.confirm)"
             class="text-red-600 hover:text-red-700 px-4 py-2 rounded-lg border border-red-200 hover:bg-red-50" data-testid="delete">{{ _('Удалить') }}</button>
     {% endif %}
   </div>
@@ -103,9 +122,35 @@
     /click_api/v3?token={{ click_api_token }}&amp;info=1
   </div>
   <form method="post" action="/campaigns/{{ campaign.id }}/regenerate-click-token" class="inline"
-        onsubmit="return confirm('{{ _('Сгенерировать новый token?') }}')" data-testid="regenerate-token">
+        data-confirm="{{ _('Сгенерировать новый token?') }}" onsubmit="return confirm(this.dataset.confirm)" data-testid="regenerate-token">
     <button type="submit" class="text-sm text-amber-700 hover:text-amber-900 border border-amber-200 rounded-lg px-3 py-1.5">
       {{ _('Перегенерировать token') }}
+    </button>
+  </form>
+</div>
+{% endif %}
+
+{% if campaign %}
+<div class="mt-6 bg-white rounded-xl shadow-sm border border-surface-border p-6 max-w-3xl">
+  <h2 class="text-sm font-semibold text-slate-700 mb-1">{{ _('Обновить расходы') }}</h2>
+  <p class="text-xs text-slate-500 mb-3">{{ _('Общая сумма распределяется поровну по кликам периода и заменяет прежний расход') }}</p>
+  <form method="post" action="/campaigns/{{ campaign.id }}/costs"
+        class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end" data-testid="update-costs-form">
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('С') }}</label>
+      <input type="date" name="date_from" required class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-cost-date_from">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('По') }}</label>
+      <input type="date" name="date_to" required class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm" data-testid="field-cost-date_to">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-600 mb-1">{{ _('Сумма') }}</label>
+      <input type="text" inputmode="decimal" name="total_cost" required placeholder="100.00"
+             class="w-full rounded-lg border border-surface-border px-3 py-2 text-sm num" data-testid="field-cost-total">
+    </div>
+    <button type="submit" class="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-sm" data-testid="update-costs-submit">
+      {{ _('Применить') }}
     </button>
   </form>
 </div>
@@ -131,7 +176,7 @@
         <div class="flex gap-2 text-sm">
           <a href="/streams/{{ s.id }}" class="text-primary hover:underline" data-testid="stream-edit">{{ _('Редактировать') }}</a>
           <form method="post" action="/streams/{{ s.id }}/delete" class="inline"
-                onsubmit="return confirm('{{ _('Удалить') }}?')" data-testid="stream-delete">
+                data-confirm="{{ _('Удалить') }}?" onsubmit="return confirm(this.dataset.confirm)" data-testid="stream-delete">
             <button class="text-red-500 hover:text-red-700">{{ _('Удалить') }}</button>
           </form>
         </div>
